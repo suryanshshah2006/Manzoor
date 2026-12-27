@@ -21,13 +21,16 @@ If activation is blocked, run once: `Set-ExecutionPolicy -Scope CurrentUser Remo
 
 ```powershell
 ruff check .
-pytest --cov=manzoor_rules --cov=manzoor_agents --cov-branch   # fails below 100% branch coverage
+pytest --cov=manzoor_rules --cov=manzoor_agents --cov=manzoor_api --cov-branch   # fails below 100% branch coverage
 ```
 
-## Run the API
+## Run the web demo
+
+Set `LLM_PROVIDER=gemini` and `LLM_API_KEY` in `.env`, then:
 
 ```powershell
-uvicorn manzoor_api.main:app --reload
+python tools/serve.py
 ```
 
-Then open http://127.0.0.1:8000/health. It should return `{"status":"ok"}`.
+Open http://127.0.0.1:8000 (it binds 127.0.0.1 only). Synthetic answers only: sessions live in
+memory for 30 minutes and nothing is submitted anywhere. `/health` returns `{"status":"ok"}`.

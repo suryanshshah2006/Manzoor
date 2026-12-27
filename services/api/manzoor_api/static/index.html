@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manzoor - synthetic demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&family=Tiro+Devanagari+Hindi&display=swap">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <p class="brand">Manzoor</p>
+      <div class="langs" role="group" aria-label="Language / भाषा">
+        <button type="button" class="lang" data-lang="hi" aria-pressed="true">Hinglish</button>
+        <button type="button" class="lang" data-lang="hi_deva" aria-pressed="false" lang="hi">हिन्दी</button>
+        <button type="button" class="lang" data-lang="en" aria-pressed="false" lang="en">English</button>
+      </div>
+    </div>
+    <p class="banner" data-i18n="banner">Synthetic demo. Nothing is submitted anywhere.</p>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="panel" aria-labelledby="chat-title">
+      <h1 id="chat-title" class="section-title" data-i18n="chatTitle">GST registration: your place of business</h1>
+      <ol id="log" class="log" aria-live="polite" aria-relevant="additions"></ol>
+
+      <form id="answer-form" class="answer" autocomplete="off">
+        <label for="answer" class="visually-hidden" data-i18n="answerLabel">Your answer</label>
+        <textarea id="answer" name="answer" rows="2" maxlength="1000" required></textarea>
+        <button type="submit" class="btn btn-ink" data-i18n="send">Send</button>
+      </form>
+      <p id="answered" class="answered" data-i18n="answered" hidden>All answered. See below.</p>
+      <p id="restart-row" class="restart" hidden>
+        <button type="button" id="restart" class="btn btn-line" data-i18n="restart">Start again</button>
+      </p>
+    </section>
+
+    <section id="result" class="panel" aria-labelledby="result-title" hidden>
+      <h2 id="result-title" class="section-title" data-i18n="resultTitle">What to upload</h2>
+      <div id="result-cards"></div>
+    </section>
+
+    <section id="notice" class="panel" aria-labelledby="notice-title" hidden>
+      <h2 id="notice-title" class="section-title" data-i18n="noticeTitle">Got a notice from the officer?</h2>
+      <form id="notice-form" class="notice-form">
+        <label for="notice-text" data-i18n="noticeLabel">Paste the text of the notice (FORM GST REG-03)</label>
+        <textarea id="notice-text" rows="10" maxlength="10000" required></textarea>
+        <div class="row">
+          <button type="button" id="sample" class="btn btn-line" data-i18n="sample">Use sample notice</button>
+          <button type="submit" class="btn btn-ink" data-i18n="check">Check notice</button>
+        </div>
+      </form>
+      <div id="notice-status" aria-live="polite"></div>
+      <div id="verdicts"></div>
+    </section>
+
+    <section id="reply" class="panel" aria-labelledby="reply-title" hidden>
+      <h2 id="reply-title" class="section-title" data-i18n="replyTitle">Draft reply (FORM GST REG-04)</h2>
+      <div id="reply-body"></div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <p data-i18n="footer">Made-up answers only. No real PAN, Aadhaar, GSTIN or phone numbers.</p>
+  </footer>
+</body>
+</html>

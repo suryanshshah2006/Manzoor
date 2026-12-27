@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -103,7 +103,28 @@ class ServiceUnavailable:
     error: str
 
 
+@dataclass(frozen=True)
+class Asked:
+    """The engine needs `fact`: show text and wait for the answer, then call
+    IntakeAgent.answer(this, answer). Holds everything needed to continue, so a turn-based
+    caller (the web API) can keep it between requests.
+    failed_tries: failed tries on this fact so far (including ones before a resume).
+    answers: the user's rejected answers on this fact in this conversation."""
+
+    fact: str
+    question: str  # the plain question, in the chosen language
+    reask: str | None  # system.reask text, when this is a re-ask
+    facts: Mapping[str, FactValue]
+    failed_tries: int = 0
+    answers: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return self.question if self.reask is None else f"{self.reask}\n{self.question}"
+
+
 IntakeResult = Finished | Escalation | ServiceUnavailable
+Turn = Asked | IntakeResult
 
 
 def allowed_values(fact: Fact) -> list[FactValue]:
@@ -167,44 +188,52 @@ class IntakeAgent:
         To resume after ServiceUnavailable, pass its facts and failed_tries: the earlier
         failed tries count toward MAX_TRIES for the first fact asked, which is the same fact
         because the engine picks it from the same facts."""
+        turn = self.start(facts, failed_tries)
+        while isinstance(turn, Asked):
+            turn = self.answer(turn, ask(turn.text))
+        return turn
+
+    def start(
+        self, facts: Mapping[str, FactValue] | None = None, failed_tries: int = 0
+    ) -> Asked | Finished:
+        """The first question for these facts, or Finished if the engine needs nothing more.
+        failed_tries: earlier failed tries on that first fact (see run)."""
         if not 0 <= failed_tries < MAX_TRIES:
             raise ValueError(f"failed_tries must be from 0 to {MAX_TRIES - 1}")
         known: dict[str, FactValue] = dict(facts or {})
-        earlier = failed_tries  # applies to the first fact asked only
-        while True:
-            result = evaluate(known, self.journey)
-            if not isinstance(result, NeedsInfo):
-                return Finished(result, self._explain(result), MappingProxyType(known))
-            fact = self.journey.facts[result.next_fact.name]
-            question = getattr(self.messages.questions[fact.name].text, self.lang)
-            answers: list[str] = []  # the user's failed tries on this fact, in this run
-            reask = False
-            while True:
-                answer = ask(f"{self._system('reask')}\n{question}" if reask else question)
-                reask = True
-                if not answer.strip():  # just pressed Enter: ask again, no LLM call, no try
-                    continue
-                value = self._extract(fact, question, answer, known)
-                if isinstance(value, LLMError):
-                    return ServiceUnavailable(
-                        fact.name,
-                        MappingProxyType(dict(known)),
-                        earlier + len(answers),
-                        self._system("service_unavailable"),
-                        f"{type(value).__name__}: {value}",
-                    )
-                if value is not _REJECTED:
-                    known[fact.name] = value
-                    earlier = 0
-                    break
-                answers.append(answer)
-                if earlier + len(answers) >= MAX_TRIES:
-                    return Escalation(
-                        fact.name,
-                        tuple(answers),
-                        MappingProxyType(dict(known)),
-                        self._system("escalation"),
-                    )
+        result = evaluate(known, self.journey)
+        if not isinstance(result, NeedsInfo):
+            return Finished(result, self._explain(result), MappingProxyType(known))
+        name = result.next_fact.name
+        question = getattr(self.messages.questions[name].text, self.lang)
+        return Asked(name, question, None, MappingProxyType(known), failed_tries)
+
+    def answer(self, asked: Asked, answer: str) -> Turn:
+        """One answer to `asked`: the next question (or the same one again), or the end."""
+        if not answer.strip():  # just pressed Enter: ask again, no LLM call, no try
+            return replace(asked, reask=self._system("reask"))
+        fact = self.journey.facts[asked.fact]
+        known = dict(asked.facts)
+        value = self._extract(fact, asked.question, answer, known)
+        if isinstance(value, LLMError):  # not the user's fault: reported, not counted
+            return ServiceUnavailable(
+                fact.name,
+                MappingProxyType(known),
+                asked.failed_tries,
+                self._system("service_unavailable"),
+                f"{type(value).__name__}: {value}",
+            )
+        if value is not _REJECTED:
+            known[fact.name] = value
+            return self.start(known)
+        answers = (*asked.answers, answer)
+        if asked.failed_tries + 1 >= MAX_TRIES:
+            return Escalation(
+                fact.name, answers, MappingProxyType(known), self._system("escalation")
+            )
+        return replace(
+            asked, reask=self._system("reask"), failed_tries=asked.failed_tries + 1, answers=answers
+        )
 
     def _system(self, key: str) -> str:
         return getattr(self.messages.system[key], self.lang)

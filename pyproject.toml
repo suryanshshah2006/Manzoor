@@ -33,6 +33,7 @@ namespaces = true  # so journey pack folders (YAML only) are shipped as package 
 
 [tool.setuptools.package-data]
 "*" = ["*.yaml"]
+"manzoor_api" = ["static/*"]
 
 [tool.ruff]
 target-version = "py311"
@@ -55,7 +56,7 @@ pythonpath = ["tests/rules"]  # rules_helpers, shared by tests/rules and tests/a
 addopts = "-ra"
 
 [tool.coverage.run]
-source = ["manzoor_rules", "manzoor_agents"]
+source = ["manzoor_rules", "manzoor_agents", "manzoor_api"]
 branch = true
 
 [tool.coverage.report]

@@ -6,8 +6,10 @@ Empty values in .env (e.g. "LLM_PROVIDER=") fall back to the defaults below.
 
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from manzoor_agents.llm.gemini import DEFAULT_THINKING_LEVEL, thinking_level_from_name
 
 
 class Settings(BaseSettings):
@@ -18,7 +20,16 @@ class Settings(BaseSettings):
     sarvam_api_key: SecretStr = SecretStr("")
     llm_api_key: SecretStr = SecretStr("")
     llm_provider: Literal["gemini", "fake"] = "fake"
-    llm_model: str = "gemini-3.8-flash"
+    # 27 Dec 2026 live run (thinking LOW): gemini-3.5-flash-lite gave the correct 6A(iii)
+    # decision in 2 calls, ~2.9 s total; gemini-3.8-flash timed out (504 at the 20 s limit).
+    llm_model: str = "gemini-3.5-flash-lite"
+    # One of the google-genai SDK's ThinkingLevel names, any case; stored upper-case.
+    llm_thinking_level: str = DEFAULT_THINKING_LEVEL
+
+    @field_validator("llm_thinking_level")
+    @classmethod
+    def _known_thinking_level(cls, value: str) -> str:
+        return thinking_level_from_name(value).name  # ValueError -> clear ValidationError
 
 
 def get_settings() -> Settings:

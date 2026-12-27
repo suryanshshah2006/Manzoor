@@ -10,22 +10,55 @@ KEY = "AIza-TEST-not-a-real-key-456"
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("LLM_API_KEY", "LLM_PROVIDER", "LLM_MODEL", "SARVAM_API_KEY"):
+    for name in (
+        "LLM_API_KEY",
+        "LLM_PROVIDER",
+        "LLM_MODEL",
+        "LLM_THINKING_LEVEL",
+        "SARVAM_API_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
 def test_defaults_are_fake_provider_and_gemini_model() -> None:
     settings = Settings(_env_file=None)
     assert settings.llm_provider == "fake"
-    assert settings.llm_model == "gemini-3.8-flash"
+    assert settings.llm_model == "gemini-3.5-flash-lite"
+    assert settings.llm_thinking_level == "LOW"
     assert settings.llm_api_key.get_secret_value() == ""
 
 
 def test_empty_values_fall_back_to_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_PROVIDER", "")
     monkeypatch.setenv("LLM_MODEL", "")
+    monkeypatch.setenv("LLM_THINKING_LEVEL", "")
     settings = Settings(_env_file=None)
-    assert (settings.llm_provider, settings.llm_model) == ("fake", "gemini-3.8-flash")
+    assert (settings.llm_provider, settings.llm_model) == ("fake", "gemini-3.5-flash-lite")
+    assert settings.llm_thinking_level == "LOW"
+
+
+@pytest.mark.parametrize(
+    ("value", "stored"),
+    [("low", "LOW"), ("Medium", "MEDIUM"), (" high ", "HIGH"), ("MINIMAL", "MINIMAL")],
+)
+def test_thinking_level_is_case_insensitive(monkeypatch, value: str, stored: str) -> None:
+    monkeypatch.setenv("LLM_THINKING_LEVEL", value)
+    assert Settings(_env_file=None).llm_thinking_level == stored
+
+
+def test_invalid_thinking_level_fails_at_startup_with_a_clear_message(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_API_KEY", KEY)
+    monkeypatch.setenv("LLM_THINKING_LEVEL", "turbo")
+    with pytest.raises(ValidationError) as info:
+        Settings(_env_file=None)
+    (error,) = info.value.errors()
+    assert error["loc"] == ("llm_thinking_level",)
+    assert (
+        "LLM_THINKING_LEVEL must be one of "
+        "THINKING_LEVEL_UNSPECIFIED, MINIMAL, LOW, MEDIUM, HIGH, XHIGH (any case)"
+    ) in error["msg"]
+    assert "not 'turbo'" in error["msg"]
+    assert KEY not in str(info.value)
 
 
 def test_key_not_in_repr_str_or_dump(monkeypatch: pytest.MonkeyPatch) -> None:

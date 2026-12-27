@@ -3,16 +3,20 @@
 Loads the module without running main(), so the real .env is never read and nothing is sent.
 """
 
+import _thread
 import importlib.util
 import socket
+import threading
+import time
 from pathlib import Path
 from types import MappingProxyType, SimpleNamespace
 
 import pytest
+from google.genai import errors
 from pydantic import SecretStr
 
 from manzoor_agents import IntakeAgent, ServiceUnavailable
-from manzoor_agents.llm import GeminiProvider
+from manzoor_agents.llm import FakeProvider, GeminiProvider, LLMError
 from manzoor_rules import JOURNEYS_DIR, load_journey, load_messages
 
 KEY = "AIza-TEST-not-a-real-key-789"
@@ -61,6 +65,111 @@ def test_debug_line_masks_the_key_even_if_a_provider_did_not(demo) -> None:
     )
     line = demo.service_debug_line(result, SecretStr(KEY))
     assert KEY not in line and "leaked **********" in line
+
+
+def test_debug_line_says_rate_limited_clearly(demo) -> None:
+    body = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "Quota exceeded"}}
+    pack = JOURNEYS_DIR / "gst_registration_proprietorship"
+    journey = load_journey(pack)
+
+    class RateLimited:
+        def generate_content(self, **kwargs):
+            raise errors.ClientError(429, body)
+
+    llm = GeminiProvider(SecretStr(KEY), "gemini-test", SimpleNamespace(models=RateLimited()))
+    result = IntakeAgent(journey, load_messages(pack, journey), llm).run(lambda q: "wife")
+    line = demo.service_debug_line(result, SecretStr(KEY))
+    assert line.startswith("[RATE LIMITED - wait and retry. ")
+    assert "rate limited (429 RESOURCE_EXHAUSTED): ClientError" in line
+
+
+def test_debug_line_without_rate_limit_has_no_hint(demo) -> None:
+    result = ServiceUnavailable("in_sez", MappingProxyType({}), 0, "t", "LLMError: timed out")
+    assert "RATE LIMITED" not in demo.service_debug_line(result, SecretStr(KEY))
+
+
+# ---- waiting indicator and Ctrl+C -----------------------------------------------------------
+
+
+def test_waiting_provider_prints_dots_and_returns_the_answer(demo) -> None:
+    printed: list[str] = []
+    inner = FakeProvider([{"status": "clear"}])
+    waiting = demo.WaitingProvider(inner, out=printed.append)
+    assert waiting.generate_json("s", "u", {}) == {"status": "clear"}
+    assert printed == ["..."]
+    assert waiting.calls is inner.calls and len(inner.requests) == 1
+
+
+def test_waiting_provider_hands_back_the_providers_error(demo) -> None:
+    waiting = demo.WaitingProvider(FakeProvider([LLMError("boom")]), out=lambda t: None)
+    with pytest.raises(LLMError, match="boom"):
+        waiting.generate_json("s", "u", {})
+
+
+def test_waiting_provider_without_calls_attribute(demo) -> None:
+    assert demo.WaitingProvider(object(), out=lambda t: None).calls == []
+
+
+def test_ctrl_c_interrupts_a_hung_provider_call(demo) -> None:
+    """The real thing: a provider blocked forever, and Ctrl+C delivered to the main thread."""
+    release = threading.Event()
+
+    class Hung:
+        def generate_json(self, *args):
+            release.wait()  # like an SDK stuck in a network read
+            return {}
+
+    waiting = demo.WaitingProvider(Hung(), out=lambda t: None, poll_s=0.05)
+    timer = threading.Timer(0.2, _thread.interrupt_main)
+    timer.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            waiting.generate_json("s", "u", {})
+    finally:
+        release.set()
+        timer.cancel()
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, EOFError])
+def test_converse_exits_cleanly_on_ctrl_c_or_end_of_input(demo, capsys, stop) -> None:
+    pack = JOURNEYS_DIR / "gst_registration_proprietorship"
+    journey = load_journey(pack)
+    agent = IntakeAgent(journey, load_messages(pack, journey), FakeProvider([]))
+
+    def ask(question: str) -> str:
+        raise stop
+
+    assert demo.converse(agent, ask, SecretStr(KEY), agent.llm) == 130
+    assert "Stopped." in capsys.readouterr().out
+
+
+def test_converse_prints_service_unavailable_with_debug_line(demo, capsys) -> None:
+    pack = JOURNEYS_DIR / "gst_registration_proprietorship"
+    journey = load_journey(pack)
+    llm = FakeProvider([LLMError(f"oops {KEY}")])
+    agent = IntakeAgent(journey, load_messages(pack, journey), llm, lang="en")
+    assert demo.converse(agent, lambda q: "wife", SecretStr(KEY), llm) == 3
+    out = capsys.readouterr().out
+    assert "The system has a problem right now." in out
+    assert "LLMError: oops **********" in out and KEY not in out
+
+
+def test_startup_error_names_the_setting_and_hides_the_values(demo, monkeypatch) -> None:
+    from pydantic import ValidationError
+
+    from manzoor_api.settings import Settings
+
+    monkeypatch.setenv("LLM_API_KEY", KEY)
+    monkeypatch.setenv("LLM_THINKING_LEVEL", "turbo")
+    with pytest.raises(ValidationError) as info:
+        Settings(_env_file=None)  # never the real .env
+    message = demo.startup_error(info.value)
+    assert message.startswith("Cannot start: fix these settings in .env\n- LLM_THINKING_LEVEL: ")
+    assert "LLM_THINKING_LEVEL must be one of THINKING_LEVEL_UNSPECIFIED, MINIMAL, LOW" in message
+    assert "not 'turbo'" in message
+    assert "Value error" not in message and KEY not in message
 
 
 def test_debug_line_with_no_key_configured(demo) -> None:

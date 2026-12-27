@@ -56,7 +56,7 @@ def doc(requirement: str, quote: str = "please upload it") -> Demand:
     return Demand(quote, DemandKind.DOCUMENT, requirement)
 
 
-# ---- the five synthetic notices -------------------------------------------------------------
+# ---- the synthetic notices -------------------------------------------------------------
 
 CASES = json.loads((NOTICES / "expected.json").read_text(encoding="utf-8"))["cases"]
 
@@ -65,9 +65,9 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_there_are_five_synthetic_notices_each_marked() -> None:
+def test_there_are_eight_synthetic_notices_each_marked() -> None:
     files = sorted(p.name for p in NOTICES.glob("*.txt"))
-    assert files == sorted(case["notice"] for case in CASES) and len(files) == 5
+    assert files == sorted(case["notice"] for case in CASES) and len(files) == 8
     for name in files:
         assert (NOTICES / name).read_text(encoding="utf-8").startswith(SYNTHETIC + "\n"), name
 

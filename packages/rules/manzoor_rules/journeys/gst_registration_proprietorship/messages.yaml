@@ -14,6 +14,10 @@ system:
     hi: "Is sawaal ke liye kisi CA se baat karna behtar hoga."
     hi_deva: "इस सवाल के लिए किसी CA से बात करना बेहतर होगा।"
     en: "For this question, it is better to talk to a CA."
+  notice_escalation:
+    hi: "Is notice ko kisi CA ke saath padhna behtar hoga."
+    hi_deva: "इस नोटिस को किसी CA के साथ पढ़ना बेहतर होगा।"
+    en: "It is better to go through this notice with a CA."
   service_unavailable:
     hi: "Abhi system mein dikkat hai. Thodi der baad phir koshish karein."
     hi_deva: "अभी सिस्टम में दिक़्क़त है। थोड़ी देर बाद फिर कोशिश करें।"

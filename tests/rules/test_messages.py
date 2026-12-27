@@ -49,9 +49,19 @@ def test_every_fact_has_a_question_in_all_three_forms(ppob) -> None:
             assert all(getattr(label, lang).strip() for lang in LANGS), name
 
 
-def test_system_texts_are_exactly_the_three_reviewed_ones(ppob) -> None:
+def test_system_texts_are_exactly_the_four_reviewed_ones(ppob) -> None:
     _, messages = ppob
-    assert tuple(messages.system) == SYSTEM_KEYS == ("reask", "escalation", "service_unavailable")
+    assert (
+        tuple(messages.system)
+        == SYSTEM_KEYS
+        == ("reask", "escalation", "notice_escalation", "service_unavailable")
+    )
+    notice = messages.system["notice_escalation"]
+    assert notice.hi == "Is notice ko kisi CA ke saath padhna behtar hoga."
+    assert unicodedata.normalize("NFC", notice.hi_deva) == unicodedata.normalize(
+        "NFC", "इस नोटिस को किसी CA के साथ पढ़ना बेहतर होगा।"
+    )
+    assert notice.en == "It is better to go through this notice with a CA."
     assert messages.system["reask"].en == "Sorry, that wasn't clear. Please tell me once more:"
     assert (
         messages.system["escalation"].hi == "Is sawaal ke liye kisi CA se baat karna behtar hoga."
@@ -346,6 +356,8 @@ REFUSALS = [
     ("no system section", _mutated(lambda d: d.pop("system")), "'system' is a required property"),
     ("missing system text", _mutated(lambda d: d["system"].pop("escalation")),
      "'escalation' is a required property"),
+    ("missing notice escalation text", _mutated(lambda d: d["system"].pop("notice_escalation")),
+     "'notice_escalation' is a required property"),
     ("unknown system text", _mutated(lambda d: d["system"].update(hello=dict(TEXT))),
      "Additional properties are not allowed ('hello' was unexpected)"),
     ("system text missing a language", _mutated(lambda d: d["system"]["reask"].pop("en")),

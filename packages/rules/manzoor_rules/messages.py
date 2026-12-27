@@ -131,7 +131,8 @@ class Notice:
 class Messages:
     questions: Mapping[str, Question]
     explanations: Mapping[str, Explanation]
-    system: Mapping[str, Text]  # exactly SYSTEM_KEYS: reask, escalation, service_unavailable
+    system: Mapping[str, Text]  # exactly SYSTEM_KEYS: reask, escalation, notice_escalation,
+    # service_unavailable
     notice: Notice
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:

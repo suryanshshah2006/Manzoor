@@ -395,7 +395,8 @@ TEXT = '{hi: "x", hi_deva: "x", en: "x"}'
 _NOTICE = json.dumps(notice_section(["q", "z"]))  # JSON is valid YAML
 MESSAGES_YAML = f"""
 notice: {_NOTICE}
-system: {{reask: {TEXT}, escalation: {TEXT}, service_unavailable: {TEXT}}}
+system: {{reask: {TEXT}, escalation: {TEXT}, notice_escalation: {TEXT},
+  service_unavailable: {TEXT}}}
 questions:
   a: {{hi: "A hi?", hi_deva: "A deva?", en: "A en?", answers: {{"true": {TEXT}, "false": {TEXT}}}}}
   b: {{hi: "B hi?", hi_deva: "B deva?", en: "B en?", answers: {{"true": {TEXT}, "false": {TEXT}}}}}

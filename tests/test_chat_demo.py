@@ -175,3 +175,69 @@ def test_startup_error_names_the_setting_and_hides_the_values(demo, monkeypatch)
 def test_debug_line_with_no_key_configured(demo) -> None:
     result = ServiceUnavailable("in_sez", MappingProxyType({}), 0, "text", "LLMError: boom")
     assert "LLMError: boom" in demo.service_debug_line(result, SecretStr(""))
+
+
+# ---- --notice ---------------------------------------------------------------------------------
+
+NOTICES = Path(__file__).resolve().parent / "fixtures" / "notices"
+RENT = "Please upload a copy of the rent agreement for the principal place of business."
+RAMESH_ANSWERS = [
+    {"value": "owned_by_spouse_or_relative_or_other", "evidence": "wife", "status": "clear"},
+    {"value": False, "evidence": "nahi", "status": "clear"},
+]
+
+
+def _ramesh_agent(notice_answer, lang: str = "hi"):
+    pack = JOURNEYS_DIR / "gst_registration_proprietorship"
+    journey = load_journey(pack)
+    llm = FakeProvider([*RAMESH_ANSWERS, notice_answer])
+    return IntakeAgent(journey, load_messages(pack, journey), llm, lang=lang), llm
+
+
+def _answers():
+    replies = iter(["ghar wife ke naam pe hai", "nahi"])
+    return lambda question: next(replies)
+
+
+def test_converse_reads_the_notice_after_a_decision_and_prints_the_report(demo, capsys) -> None:
+    good = {
+        "demands": [{"quote": RENT, "kind": "document", "requirement": "rent_or_lease_agreement"}]
+    }
+    agent, llm = _ramesh_agent(good)
+    notice = NOTICES / "01_ramesh_rent_agreement.txt"
+    assert demo.converse(agent, _answers(), SecretStr(KEY), llm, notice=notice) == 0
+    out = capsys.readouterr().out
+    assert "[SHOULD_NOT_BE_SOUGHT]\nOfficer ne maanga hai:\n“1. " + RENT + "”\n" in out
+    assert "cites: CBIC Instruction 03/2025, para 6A(iii)" in out
+    assert "[reply_in_reg04]" in out and "[no_reply_may_reject]" in out
+    assert "LLM calls: 3" in out
+
+
+def test_converse_prints_a_notice_escalation(demo, capsys) -> None:
+    agent, llm = _ramesh_agent({"demands": []}, lang="en")
+    notice = NOTICES / "01_ramesh_rent_agreement.txt"
+    assert demo.converse(agent, _answers(), SecretStr(KEY), llm, notice=notice) == 1
+    out = capsys.readouterr().out
+    assert "It is better to go through this notice with a CA." in out
+    assert "[CA should review: no demands found in a non-empty notice]" in out
+
+
+def test_converse_prints_notice_service_unavailable_without_the_key(demo, capsys) -> None:
+    agent, llm = _ramesh_agent(LLMError(f"rate limited (429 RESOURCE_EXHAUSTED): {KEY}"))
+    notice = NOTICES / "01_ramesh_rent_agreement.txt"
+    assert demo.converse(agent, _answers(), SecretStr(KEY), llm, notice=notice) == 3
+    out = capsys.readouterr().out
+    assert "[RATE LIMITED - wait and retry. LLM provider failed while reading the notice" in out
+    assert KEY not in out and "**********" in out
+
+
+def test_show_notice_refuses_an_undecided_pathway(demo, capsys) -> None:
+    agent, _ = _ramesh_agent({})
+    undecided = SimpleNamespace(kind="CONFLICT")
+    assert demo.show_notice(agent, undecided, NOTICES / "07_own_photograph.txt", SecretStr("")) == 1
+    assert "pathway is not decided (CONFLICT)" in capsys.readouterr().out
+
+
+def test_main_refuses_a_missing_notice_file_before_reading_settings(demo, capsys) -> None:
+    assert demo.main(["--notice", str(NOTICES / "no_such_notice.txt")]) == 2
+    assert "Cannot start: notice file not found" in capsys.readouterr().out

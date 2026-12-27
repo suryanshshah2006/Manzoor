@@ -1,6 +1,10 @@
 """Terminal demo of the intake agent (text only). Use made-up answers only.
 
     python tools/chat_demo.py --lang hi        # hi | hi_deva | en
+    python tools/chat_demo.py --notice tests/fixtures/notices/01_ramesh_rent_agreement.txt
+
+With --notice, once intake reaches a Decision the demo reads that (synthetic) REG-03 notice
+with the notice reader and prints the checked report in the chosen language.
 
 Reads LLM_PROVIDER, LLM_MODEL, LLM_THINKING_LEVEL and LLM_API_KEY from .env via Settings.
 With LLM_PROVIDER=fake (the default) it makes no network call and only explains how to switch
@@ -10,30 +14,50 @@ to Gemini. A bad setting stops it at startup with a clear message.
 import argparse
 import sys
 import threading
+from pathlib import Path
 
 from pydantic import SecretStr, ValidationError
 
-from manzoor_agents import LANGUAGES, Escalation, IntakeAgent, ServiceUnavailable
+from manzoor_agents import (
+    LANGUAGES,
+    Escalation,
+    IntakeAgent,
+    NoticeEscalation,
+    NoticeServiceUnavailable,
+    ServiceUnavailable,
+    read_notice,
+    render_notice,
+)
 from manzoor_agents.llm import GeminiProvider, LLMError
 from manzoor_api.settings import Settings
-from manzoor_rules import JOURNEYS_DIR, load_journey, load_messages
+from manzoor_rules import JOURNEYS_DIR, Decision, load_journey, load_messages
 
 PACK = JOURNEYS_DIR / "gst_registration_proprietorship"
 MASK = "**********"
 
 
-def service_debug_line(result: ServiceUnavailable, api_key: SecretStr) -> str:
-    """Why the provider failed: error type and message, with the key masked again here in
-    case a provider did not scrub it. Never prints the key. Says "rate limited" plainly."""
-    error = result.error
+def _masked(error: str, api_key: SecretStr) -> tuple[str, str]:
+    """(error with the key masked again here, in case a provider did not scrub it; a plain
+    "rate limited" hint or "")."""
     secret = api_key.get_secret_value()
     if secret:
         error = error.replace(secret, MASK)
-    hint = "RATE LIMITED - wait and retry. " if "rate limited" in error else ""
+    return error, "RATE LIMITED - wait and retry. " if "rate limited" in error else ""
+
+
+def service_debug_line(result: ServiceUnavailable, api_key: SecretStr) -> str:
+    """Why the provider failed: error type and message, never the key."""
+    error, hint = _masked(result.error, api_key)
     return (
         f"[{hint}LLM provider failed while reading '{result.fact}': {error}; "
         f"facts kept: {dict(result.facts)}]"
     )
+
+
+def notice_debug_line(result: NoticeServiceUnavailable, api_key: SecretStr) -> str:
+    """Why the provider failed while reading the notice, never the key."""
+    error, hint = _masked(result.error, api_key)
+    return f"[{hint}LLM provider failed while reading the notice: {error}]"
 
 
 def startup_error(exc: ValidationError) -> str:
@@ -81,8 +105,12 @@ class WaitingProvider:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--lang", choices=LANGUAGES, default="hi")
+    parser.add_argument("--notice", type=Path, help="a synthetic REG-03 notice (UTF-8 text)")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
+    if args.notice is not None and not args.notice.is_file():
+        print(f"Cannot start: notice file not found: {args.notice}")
+        return 2
 
     try:
         settings = Settings()
@@ -106,11 +134,18 @@ def main(argv: list[str] | None = None) -> int:
     agent = IntakeAgent(journey, load_messages(PACK, journey), waiting, lang=args.lang)
     print(f"Manzoor intake demo ({settings.llm_model}). Synthetic answers only - no real details.")
     print("This is a mock: nothing is submitted anywhere. Ctrl+C to stop.\n")
-    return converse(agent, lambda question: input(f"{question}\n> "), settings.llm_api_key, llm)
+    return converse(
+        agent,
+        lambda question: input(f"{question}\n> "),
+        settings.llm_api_key,
+        llm,
+        notice=args.notice,
+    )
 
 
-def converse(agent: IntakeAgent, ask, api_key: SecretStr, llm) -> int:
-    """Run the conversation and print the outcome. Ctrl+C (or end of input) exits cleanly."""
+def converse(agent: IntakeAgent, ask, api_key: SecretStr, llm, notice: Path | None = None) -> int:
+    """Run the conversation and print the outcome; then, with notice, read and check it.
+    Ctrl+C (or end of input) exits cleanly."""
     try:
         result = agent.run(ask)
     except (KeyboardInterrupt, EOFError):
@@ -130,9 +165,44 @@ def converse(agent: IntakeAgent, ask, api_key: SecretStr, llm) -> int:
         print(f"- {item.requirement_id}: {item.status}")
         if item.explanation:
             print(f"    {item.explanation}  [{item.cite}]")
+    if notice is not None:
+        code = show_notice(agent, result.result, notice, api_key)
+        if code:
+            return code
     calls = getattr(llm, "calls", [])
     total_ms = sum(c.latency_ms for c in calls)
     print(f"\nLLM calls: {len(calls)}, total latency {total_ms:.0f} ms, cost: not configured")
+    return 0
+
+
+def show_notice(agent: IntakeAgent, decision, notice: Path, api_key: SecretStr) -> int:
+    """Read the notice file with the agent's (waiting) provider and print the checked report
+    in the agent's language. Returns 0, or the exit code of what stopped it."""
+    print(f"\nNotice: {notice.name}")
+    if not isinstance(decision, Decision):
+        print(f"[notice not checked: the pathway is not decided ({decision.kind})]")
+        return 1
+    text = notice.read_text(encoding="utf-8")
+    try:
+        result = read_notice(text, decision, agent.llm, agent.messages, agent.lang)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
+    if isinstance(result, NoticeEscalation):
+        print(result.text)
+        print(f"[{result.reason}: {result.detail}]")
+        return 1
+    if isinstance(result, NoticeServiceUnavailable):
+        print(result.text)
+        print(notice_debug_line(result, api_key))
+        return 3
+    rendered = render_notice(result.report, agent.messages, agent.lang)
+    for item in (*rendered.verdicts, *rendered.fixed):
+        label = item.verdict.kind.value if hasattr(item, "verdict") else item.key
+        print(f"\n[{label}]\n{item.text}")
+        print(f"    cites: {'; '.join(item.cites) or '-'}")
+    if result.dropped:
+        print(f"\n[{result.dropped} quote(s) not found in the notice were dropped, then retried]")
     return 0
 
 

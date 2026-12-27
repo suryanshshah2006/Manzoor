@@ -126,7 +126,7 @@ RULES_SCHEMA: dict[str, Any] = {
 _TEXT_FIELDS = {"hi": _TEXT, "hi_deva": _TEXT, "en": _TEXT}
 _LANGS = ["hi", "hi_deva", "en"]
 _STR_KEYS = {"type": "string"}
-SYSTEM_KEYS = ("reask", "escalation", "service_unavailable")
+SYSTEM_KEYS = ("reask", "escalation", "notice_escalation", "service_unavailable")
 
 
 @dataclass(frozen=True)

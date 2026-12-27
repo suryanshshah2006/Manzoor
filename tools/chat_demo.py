@@ -70,14 +70,17 @@ def startup_error(exc: ValidationError) -> str:
 
 
 class WaitingProvider:
-    """Wraps a provider for the terminal: prints "..." while waiting, and runs the call in a
-    daemon thread joined with a short timeout, so Ctrl+C is honoured on Windows even while
-    the SDK is blocked in a network read. The abandoned thread dies with the process."""
+    """Wraps a provider for the terminal: prints "..." while waiting (and again before each
+    provider retry, if the provider has an on_retry hook), and runs the call in a daemon
+    thread joined with a short timeout, so Ctrl+C is honoured on Windows even while the SDK
+    is blocked in a network read or a retry wait. The abandoned thread dies with the process."""
 
     def __init__(self, inner, out=None, poll_s: float = 0.2) -> None:
         self.inner = inner
         self.out = out or (lambda text: print(text, flush=True))
         self.poll_s = poll_s
+        if hasattr(inner, "on_retry"):
+            inner.on_retry = lambda attempt, wait_s: self.out("...")
 
     @property
     def calls(self):

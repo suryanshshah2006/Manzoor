@@ -76,7 +76,9 @@ def test_debug_line_says_rate_limited_clearly(demo) -> None:
         def generate_content(self, **kwargs):
             raise errors.ClientError(429, body)
 
-    llm = GeminiProvider(SecretStr(KEY), "gemini-test", SimpleNamespace(models=RateLimited()))
+    llm = GeminiProvider(
+        SecretStr(KEY), "gemini-test", SimpleNamespace(models=RateLimited()), sleep=lambda s: None
+    )
     result = IntakeAgent(journey, load_messages(pack, journey), llm).run(lambda q: "wife")
     line = demo.service_debug_line(result, SecretStr(KEY))
     assert line.startswith("[RATE LIMITED - wait and retry. ")
@@ -98,6 +100,29 @@ def test_waiting_provider_prints_dots_and_returns_the_answer(demo) -> None:
     assert waiting.generate_json("s", "u", {}) == {"status": "clear"}
     assert printed == ["..."]
     assert waiting.calls is inner.calls and len(inner.requests) == 1
+
+
+def test_waiting_provider_prints_dots_again_on_each_provider_retry(demo) -> None:
+    body = {"error": {"code": 503, "status": "UNAVAILABLE", "message": "high demand"}}
+
+    class Overloaded:
+        def __init__(self) -> None:
+            self.left = 2
+
+        def generate_content(self, **kwargs):
+            if self.left:
+                self.left -= 1
+                raise errors.ServerError(503, body)
+            return SimpleNamespace(text="{}", usage_metadata=None)
+
+    llm = GeminiProvider(
+        SecretStr(KEY), "gemini-test", SimpleNamespace(models=Overloaded()), sleep=lambda s: None
+    )
+    printed: list[str] = []
+    waiting = demo.WaitingProvider(llm, out=printed.append)
+    assert waiting.generate_json("s", "u", {}) == {}
+    assert printed == ["...", "...", "..."]  # the call, then one per retry
+    assert [c.attempt for c in waiting.calls] == [1, 2, 3]
 
 
 def test_waiting_provider_hands_back_the_providers_error(demo) -> None:

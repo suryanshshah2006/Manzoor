@@ -20,6 +20,7 @@ class LLMCall:
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost_inr: float | None = None  # None until per-token prices are configured
+    attempt: int = 1  # 1 for the first try; a provider's retries of the same request count up
 
 
 class LLMProvider(Protocol):

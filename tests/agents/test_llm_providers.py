@@ -1,5 +1,6 @@
 """FakeProvider and GeminiProvider (with a stub client: no network)."""
 
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -10,7 +11,13 @@ from pydantic import SecretStr
 
 from manzoor_agents import IntakeAgent, ServiceUnavailable
 from manzoor_agents.llm import FakeProvider, GeminiProvider, LLMError
-from manzoor_agents.llm.gemini import THINKING_LEVELS, TIMEOUT_MS, thinking_level_from_name
+from manzoor_agents.llm.gemini import (
+    MAX_ATTEMPTS,
+    RETRY_WAITS_S,
+    THINKING_LEVELS,
+    TIMEOUT_MS,
+    thinking_level_from_name,
+)
 from manzoor_rules import JOURNEYS_DIR, load_journey, load_messages
 
 KEY = "AIza-TEST-not-a-real-key-123"
@@ -28,8 +35,18 @@ class StubModels:
         return self.response
 
 
-def gemini(models: StubModels) -> GeminiProvider:
-    return GeminiProvider(SecretStr(KEY), "gemini-test", client=SimpleNamespace(models=models))
+def no_sleep(seconds: float) -> None:
+    """Tests never really wait between retries."""
+
+
+def gemini(models, sleep=no_sleep, on_retry=None) -> GeminiProvider:
+    return GeminiProvider(
+        SecretStr(KEY),
+        "gemini-test",
+        client=SimpleNamespace(models=models),
+        sleep=sleep,
+        on_retry=on_retry,
+    )
 
 
 def reply(text: str, usage=None):
@@ -218,3 +235,149 @@ def test_key_leak_in_a_provider_error_never_reaches_the_intake_result() -> None:
 
 def test_fake_provider_never_needs_a_key() -> None:
     assert not hasattr(FakeProvider([]), "_api_key")
+
+
+# ---- retries on 503 / 429 ------------------------------------------------------------------
+
+
+class ScriptedModels:
+    """Each generate_content call takes the next item: an Exception is raised, else returned.
+    Records every call's kwargs."""
+
+    def __init__(self, *script) -> None:
+        self.script = list(script)
+        self.calls: list[dict] = []
+
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def overloaded() -> errors.ServerError:
+    body = {"error": {"code": 503, "status": "UNAVAILABLE", "message": "high demand"}}
+    return errors.ServerError(503, body)
+
+
+class StatusUnavailableOnly(Exception):
+    status = "UNAVAILABLE"
+
+
+class Waits:
+    def __init__(self) -> None:
+        self.seconds: list[float] = []
+
+    def __call__(self, seconds: float) -> None:
+        self.seconds.append(seconds)
+
+
+def test_503_is_retried_after_2_s_and_the_answer_returned() -> None:
+    waits = Waits()
+    models = ScriptedModels(overloaded(), reply('{"ok": true}'))
+    provider = gemini(models, sleep=waits)
+    assert provider.generate_json("s", "u", SCHEMA) == {"ok": True}
+    assert waits.seconds == [2.0]
+    assert [c.attempt for c in provider.calls] == [1, 2]
+    assert provider.calls[0].input_tokens is None  # the failed attempt has no usage
+
+
+def test_429_then_503_then_success_waits_2_then_5_s() -> None:
+    waits = Waits()
+    models = ScriptedModels(rate_limit_error(), StatusUnavailableOnly("busy"), reply("{}"))
+    provider = gemini(models, sleep=waits)
+    assert provider.generate_json("s", "u", SCHEMA) == {}
+    assert waits.seconds == [2.0, 5.0] and list(RETRY_WAITS_S) == [2.0, 5.0]
+    assert [c.attempt for c in provider.calls] == [1, 2, 3]
+
+
+def test_every_attempt_sends_the_same_request_with_the_20_s_timeout() -> None:
+    models = ScriptedModels(overloaded(), overloaded(), reply("{}"))
+    gemini(models).generate_json("SYSTEM", "USER", SCHEMA)
+    assert len(models.calls) == 3
+    for kwargs in models.calls:
+        assert kwargs["contents"] == "USER" and kwargs["model"] == "gemini-test"
+        assert kwargs["config"].http_options.timeout == TIMEOUT_MS == 20_000
+
+
+def test_503_three_times_raises_after_3_attempts() -> None:
+    waits = Waits()
+    provider = gemini(ScriptedModels(overloaded(), overloaded(), overloaded()), sleep=waits)
+    with pytest.raises(LLMError) as info:
+        provider.generate_json("s", "u", SCHEMA)
+    message = str(info.value)
+    assert message.startswith("Gemini call failed: ServerError: 503 UNAVAILABLE")
+    assert message.endswith("(after 3 attempts)") and "rate limited" not in message
+    assert waits.seconds == [2.0, 5.0] and len(provider.calls) == MAX_ATTEMPTS == 3
+
+
+def test_429_three_times_is_named_plainly_after_3_attempts() -> None:
+    provider = gemini(ScriptedModels(*(rate_limit_error() for _ in range(3))))
+    with pytest.raises(LLMError) as info:
+        provider.generate_json("s", "u", SCHEMA)
+    assert "rate limited (429 RESOURCE_EXHAUSTED): ClientError" in str(info.value)
+    assert str(info.value).endswith("(after 3 attempts)")
+
+
+@pytest.mark.parametrize("code", [400, 401, 403, 404])
+def test_400_class_errors_other_than_429_are_never_retried(code: int) -> None:
+    waits = Waits()
+    error = errors.ClientError(code, {"error": {"code": code, "status": "INVALID_ARGUMENT"}})
+    provider = gemini(ScriptedModels(error, reply("{}")), sleep=waits)
+    with pytest.raises(LLMError) as info:
+        provider.generate_json("s", "u", SCHEMA)
+    assert waits.seconds == [] and len(provider.calls) == 1
+    assert "attempts" not in str(info.value)
+
+
+@pytest.mark.parametrize(
+    "first",
+    [httpx.ReadTimeout("timed out"), TimeoutError("slow"), reply("not json")],
+    ids=["http-timeout", "timeout", "bad-json"],
+)
+def test_timeouts_and_bad_json_are_not_retried(first) -> None:
+    waits = Waits()
+    provider = gemini(ScriptedModels(first, reply("{}")), sleep=waits)
+    with pytest.raises(LLMError):
+        provider.generate_json("s", "u", SCHEMA)
+    assert waits.seconds == [] and len(provider.calls) == 1
+
+
+def test_on_retry_is_told_before_each_wait() -> None:
+    told: list[tuple[int, float]] = []
+    provider = gemini(
+        ScriptedModels(overloaded(), overloaded(), reply("{}")),
+        on_retry=lambda attempt, wait_s: told.append((attempt, wait_s)),
+    )
+    provider.generate_json("s", "u", SCHEMA)
+    assert told == [(1, 2.0), (2, 5.0)]
+
+
+def test_key_is_scrubbed_after_retries_too() -> None:
+    errors_with_key = [errors.ServerError(503, {"error": {"code": 503, "message": KEY}})] * 3
+    provider = gemini(ScriptedModels(*errors_with_key))
+    with pytest.raises(LLMError) as info:
+        provider.generate_json("s", "u", SCHEMA)
+    assert KEY not in str(info.value) and "**********" in str(info.value)
+    assert info.value.__cause__ is None and info.value.__suppress_context__
+
+
+def test_total_time_is_bounded() -> None:
+    worst_s = MAX_ATTEMPTS * TIMEOUT_MS / 1000 + sum(RETRY_WAITS_S)
+    assert worst_s == 67.0
+
+
+def test_real_sleep_is_the_default_but_never_called_here() -> None:
+    provider = GeminiProvider(SecretStr(KEY), "gemini-test", SimpleNamespace(models=None))
+    assert provider._sleep is time.sleep and provider.on_retry is None
+
+
+def test_retries_reach_service_unavailable_only_at_the_end() -> None:
+    pack = JOURNEYS_DIR / "gst_registration_proprietorship"
+    journey = load_journey(pack)
+    provider = gemini(ScriptedModels(overloaded(), overloaded(), overloaded()))
+    result = IntakeAgent(journey, load_messages(pack, journey), provider).run(lambda q: "haan")
+    assert isinstance(result, ServiceUnavailable)
+    assert "503 UNAVAILABLE" in result.error and result.error.endswith("(after 3 attempts)")
+    assert len(provider.calls) == 3

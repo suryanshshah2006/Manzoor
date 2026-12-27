@@ -19,6 +19,7 @@ from manzoor_rules import (
     load_journey,
     load_messages,
 )
+from manzoor_rules.schema import SYSTEM_KEYS
 
 PPOB_DIR = JOURNEYS_DIR / "gst_registration_proprietorship"
 
@@ -46,6 +47,35 @@ def test_every_fact_has_a_question_in_all_three_forms(ppob) -> None:
         assert set(question.answers) == expected, name
         for label in question.answers.values():
             assert all(getattr(label, lang).strip() for lang in LANGS), name
+
+
+def test_system_texts_are_exactly_the_three_reviewed_ones(ppob) -> None:
+    _, messages = ppob
+    assert tuple(messages.system) == SYSTEM_KEYS == ("reask", "escalation", "service_unavailable")
+    assert messages.system["reask"].en == "Sorry, that wasn't clear. Please tell me once more:"
+    assert (
+        messages.system["escalation"].hi == "Is sawaal ke liye kisi CA se baat karna behtar hoga."
+    )
+    assert unicodedata.normalize("NFC", messages.system["service_unavailable"].hi_deva) == (
+        unicodedata.normalize("NFC", "अभी सिस्टम में दिक़्क़त है। थोड़ी देर बाद फिर कोशिश करें।")
+    )
+
+
+# Nothing stores facts yet (no store / API step), so no system text may promise that answers
+# are saved. Remove this test only when a store exists and actually saves them.
+SAVE_WORDING = re.compile(r"\bsav(?:e|ed|es|ing)\b|सेव", re.IGNORECASE)
+
+
+def test_no_system_text_claims_answers_are_saved(ppob) -> None:
+    _, messages = ppob
+    for key, text in messages.system.items():
+        for lang in LANGS:
+            assert not SAVE_WORDING.search(getattr(text, lang)), f"system.{key}.{lang}"
+
+
+@pytest.mark.parametrize("text", ["Answers are saved", "jawaab SAVE hain", "जवाब सेव हैं"])
+def test_save_wording_pattern_catches_each_script(text: str) -> None:
+    assert SAVE_WORDING.search(text)
 
 
 def test_every_explanation_key_has_text_and_no_orphans(ppob) -> None:
@@ -180,6 +210,7 @@ def _base_messages() -> dict:
     """Valid messages for rules_helpers' default journey (facts a, b, n, s, colour; rule r1)."""
     yes_no = {"true": TEXT, "false": TEXT}
     return {
+        "system": {key: dict(TEXT) for key in SYSTEM_KEYS},
         "questions": {
             "a": {**TEXT, "answers": yes_no},
             "b": {**TEXT, "answers": yes_no},
@@ -258,6 +289,16 @@ REFUSALS = [
      "explanations: {}\n",
      "True is not of type 'string' (value parsed as boolean; quote it, e.g. 'yes')"),
     ("not a mapping", "- a list\n", "messages.yaml: <root>: "),
+    ("no system section", _mutated(lambda d: d.pop("system")), "'system' is a required property"),
+    ("missing system text", _mutated(lambda d: d["system"].pop("escalation")),
+     "'escalation' is a required property"),
+    ("unknown system text", _mutated(lambda d: d["system"].update(hello=dict(TEXT))),
+     "Additional properties are not allowed ('hello' was unexpected)"),
+    ("system text missing a language", _mutated(lambda d: d["system"]["reask"].pop("en")),
+     "'en' is a required property"),
+    ("banned in system text",
+     _mutated(lambda d: d["system"]["escalation"].update(hi="Jawaab pakka karne ke liye CA")),
+     "system.escalation.hi: banned wording 'pakka'"),
 ]  # fmt: skip
 
 

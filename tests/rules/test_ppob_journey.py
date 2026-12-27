@@ -296,9 +296,11 @@ def test_should_not_be_sought_is_backed_by_that_wording_in_the_same_paragraph(pp
     for rule in guarded:
         paragraph = _verbatim_text_of(rule.source.clause)
         quotes = re.findall(r'"([^"]+)"', rule.description)
-        assert any(
-            SHOULD_NOT_BE_SOUGHT_WORDING.search(q) and q in paragraph for q in quotes
-        ), (rule.id, rule.source.clause, quotes)
+        assert any(SHOULD_NOT_BE_SOUGHT_WORDING.search(q) and q in paragraph for q in quotes), (
+            rule.id,
+            rule.source.clause,
+            quotes,
+        )
 
 
 def test_should_not_be_sought_guard_rejects_other_wording() -> None:

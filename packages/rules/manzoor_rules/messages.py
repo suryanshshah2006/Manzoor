@@ -1,4 +1,4 @@
-"""Load and validate a journey's messages.yaml: questions per fact, explanations per key.
+"""Load and validate a journey's messages.yaml: system texts, questions per fact, explanations.
 
 Loading and checking only. Nothing here renders, fills in or chooses text.
 """
@@ -79,9 +79,12 @@ class Explanation:
 class Messages:
     questions: Mapping[str, Question]
     explanations: Mapping[str, Explanation]
+    system: Mapping[str, Text]  # exactly SYSTEM_KEYS: reask, escalation, service_unavailable
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
-        """(where, text) for every question, answer label and explanation."""
+        """(where, text) for every system text, question, answer label and explanation."""
+        for key, text in self.system.items():
+            yield f"system.{key}", text
         for name, question in self.questions.items():
             yield f"questions.{name}", question.text
             for value, label in question.answers.items():
@@ -116,6 +119,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
                 for key, raw in doc["explanations"].items()
             }
         ),
+        system=MappingProxyType({key: _text(raw) for key, raw in doc["system"].items()}),
     )
     for where, text in messages.all_texts():
         for lang in LANGS:

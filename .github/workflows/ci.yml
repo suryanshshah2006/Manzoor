@@ -16,5 +16,5 @@ jobs:
           pip install -e ".[dev]"
       - name: Ruff
         run: ruff check .
-      - name: Pytest (100% branch coverage required for manzoor_rules)
-        run: pytest --cov=manzoor_rules --cov-branch
+      - name: Pytest (100% branch coverage required for manzoor_rules and manzoor_agents)
+        run: pytest --cov=manzoor_rules --cov=manzoor_agents --cov-branch

@@ -125,12 +125,19 @@ RULES_SCHEMA: dict[str, Any] = {
 _TEXT_FIELDS = {"hi": _TEXT, "hi_deva": _TEXT, "en": _TEXT}
 _LANGS = ["hi", "hi_deva", "en"]
 _STR_KEYS = {"type": "string"}
+SYSTEM_KEYS = ("reask", "escalation", "service_unavailable")
 
 MESSAGES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["questions", "explanations"],
+    "required": ["system", "questions", "explanations"],
     "properties": {
+        "system": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": list(SYSTEM_KEYS),
+            "properties": {key: {"$ref": "#/$defs/text"} for key in SYSTEM_KEYS},
+        },
         "questions": {
             "type": "object",
             "propertyNames": _STR_KEYS,

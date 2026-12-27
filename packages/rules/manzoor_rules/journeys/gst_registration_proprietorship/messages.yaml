@@ -3,6 +3,21 @@
 # explanation_key in rules.yaml must be here, no extras, cites must match the rule clauses,
 # and no wording may claim an outcome (approved / manzoor / pakka / guaranteed / ...).
 # Explanations say only what the cited paragraph of CBIC Instruction 03/2025 says.
+# system: fixed texts the intake agent shows (re-ask prefix, escalation, service unavailable).
+
+system:
+  reask:
+    hi: "Maaf kijiye, yeh saaf nahi hua. Ek baar phir bataiye:"
+    hi_deva: "माफ़ कीजिए, यह साफ़ नहीं हुआ। एक बार फिर बताइए:"
+    en: "Sorry, that wasn't clear. Please tell me once more:"
+  escalation:
+    hi: "Is sawaal ke liye kisi CA se baat karna behtar hoga."
+    hi_deva: "इस सवाल के लिए किसी CA से बात करना बेहतर होगा।"
+    en: "For this question, it is better to talk to a CA."
+  service_unavailable:
+    hi: "Abhi system mein dikkat hai. Thodi der baad phir koshish karein."
+    hi_deva: "अभी सिस्टम में दिक़्क़त है। थोड़ी देर बाद फिर कोशिश करें।"
+    en: "The system has a problem right now. Please try again in a little while."
 
 questions:
   premises_type:

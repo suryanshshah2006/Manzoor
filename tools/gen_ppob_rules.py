@@ -75,7 +75,10 @@ PATH = {
     "shared_unregistered": ("Shared, unregistered agreement", [P(SHARED), A(True), R(False)]),
     "shared_registered": ("Shared, registered agreement", [P(SHARED), A(True), R(True)]),
     "shared_no_agreement": ("Shared, no agreement", [P(SHARED), A(False)]),
-    "not_owned": ("Any premises other than owned", [("in", "premises_type", [RENTED, SPOUSE, SHARED])]),
+    "not_owned": (
+        "Any premises other than owned",
+        [("in", "premises_type", [RENTED, SPOUSE, SHARED])],
+    ),
     "in_sez": ("In SEZ or SEZ developer", [S(True)]),
     "not_in_sez": ("Not in SEZ and not an SEZ developer", [S(False)]),
 }

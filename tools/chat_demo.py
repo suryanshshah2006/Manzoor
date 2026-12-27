@@ -9,12 +9,28 @@ Reads LLM_PROVIDER, LLM_MODEL and LLM_API_KEY from .env via Settings. With LLM_P
 import argparse
 import sys
 
+from pydantic import SecretStr
+
 from manzoor_agents import LANGUAGES, Escalation, IntakeAgent, ServiceUnavailable
 from manzoor_agents.llm import GeminiProvider, LLMError
 from manzoor_api.settings import Settings
 from manzoor_rules import JOURNEYS_DIR, load_journey, load_messages
 
 PACK = JOURNEYS_DIR / "gst_registration_proprietorship"
+MASK = "**********"
+
+
+def service_debug_line(result: ServiceUnavailable, api_key: SecretStr) -> str:
+    """Why the provider failed: error type and message, with the key masked again here in
+    case a provider did not scrub it. Never prints the key."""
+    error = result.error
+    secret = api_key.get_secret_value()
+    if secret:
+        error = error.replace(secret, MASK)
+    return (
+        f"[LLM provider failed while reading '{result.fact}': {error}; "
+        f"facts kept: {dict(result.facts)}]"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,9 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if isinstance(result, ServiceUnavailable):
         print(result.text)
-        print(
-            f"[LLM provider failed while reading '{result.fact}'; facts kept: {dict(result.facts)}]"
-        )
+        print(service_debug_line(result, settings.llm_api_key))
         return 3
     print(f"Result: {result.result.kind}")
     for item in result.explanations:

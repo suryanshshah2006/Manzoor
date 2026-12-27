@@ -92,12 +92,15 @@ class ServiceUnavailable:
     """The LLM provider failed while reading the answer for `fact`. Not counted as a try.
     Resume with run(ask, facts=result.facts, failed_tries=result.failed_tries), so the
     user's failed tries on this fact before the failure still count.
-    text is messages.yaml system.service_unavailable in the chosen language."""
+    text is messages.yaml system.service_unavailable in the chosen language (for the user).
+    error is "<type>: <message>" of the provider's LLMError, for debugging only; providers
+    scrub their key from it (GeminiProvider writes **********)."""
 
     fact: str
     facts: Mapping[str, FactValue]
     failed_tries: int
     text: str
+    error: str
 
 
 IntakeResult = Finished | Escalation | ServiceUnavailable
@@ -136,7 +139,6 @@ def evidence_found(evidence: str, answer: str) -> bool:
 
 
 _REJECTED = object()  # the answer could not be read safely: counts as a try
-_UNAVAILABLE = object()  # the provider failed: does not count as a try
 
 
 class IntakeAgent:
@@ -176,15 +178,20 @@ class IntakeAgent:
             fact = self.journey.facts[result.next_fact.name]
             question = getattr(self.messages.questions[fact.name].text, self.lang)
             answers: list[str] = []  # the user's failed tries on this fact, in this run
+            reask = False
             while True:
-                answer = ask(f"{self._system('reask')}\n{question}" if answers else question)
+                answer = ask(f"{self._system('reask')}\n{question}" if reask else question)
+                reask = True
+                if not answer.strip():  # just pressed Enter: ask again, no LLM call, no try
+                    continue
                 value = self._extract(fact, question, answer, known)
-                if value is _UNAVAILABLE:
+                if isinstance(value, LLMError):
                     return ServiceUnavailable(
                         fact.name,
                         MappingProxyType(dict(known)),
                         earlier + len(answers),
                         self._system("service_unavailable"),
+                        f"{type(value).__name__}: {value}",
                     )
                 if value is not _REJECTED:
                     known[fact.name] = value
@@ -228,8 +235,8 @@ class IntakeAgent:
             data = self.llm.generate_json(
                 SYSTEM_PROMPT, self.user_message(fact, question, answer), extraction_schema(fact)
             )
-        except LLMError:
-            return _UNAVAILABLE
+        except LLMError as exc:  # not the user's fault: reported, not counted as a try
+            return exc
         if data.get("status") != "clear":
             return _REJECTED
         value, evidence = data.get("value"), data.get("evidence")

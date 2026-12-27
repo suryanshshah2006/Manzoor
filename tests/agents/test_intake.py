@@ -183,6 +183,38 @@ def test_provider_error_does_not_count_as_a_try(ppob) -> None:
     assert dict(result.facts) == {"premises_type": SPOUSE}
 
 
+@pytest.mark.parametrize("blank", ["", "   ", "\t \n"])
+def test_blank_answer_is_re_asked_without_calling_the_provider(ppob, blank: str) -> None:
+    journey, messages = ppob
+    user = Script(blank, blank, blank, RAMESH_PREMISES, RAMESH_SEZ)
+    llm = ramesh_llm()
+    result = IntakeAgent(journey, messages, llm).run(user)
+    question = messages.questions["premises_type"].text.hi
+    reask = f"{messages.system['reask'].hi}\n{question}"
+    assert user.asked[:4] == [question, reask, reask, reask]
+    # Three blank answers: no provider call, and not counted (MAX_TRIES is 2, no Escalation).
+    assert len(llm.requests) == len(llm.calls) == 2
+    assert llm.requests[0].user_message.endswith(f"<<<ANSWER\n{RAMESH_PREMISES}\nANSWER>>>")
+    assert isinstance(result, Finished)
+
+
+def test_blank_answer_after_a_failed_try_does_not_add_a_try(ppob) -> None:
+    journey, messages = ppob
+    unclear = {"value": None, "evidence": "", "status": "unclear"}
+    llm = FakeProvider([unclear, clear(SPOUSE, "wife"), clear(False, "nahi")])
+    result = IntakeAgent(journey, messages, llm).run(Script("hmm", "", "wife", "nahi"))
+    assert isinstance(result, Finished)
+    assert len(llm.requests) == 3
+
+
+def test_service_unavailable_carries_the_provider_error_for_debugging(ppob) -> None:
+    journey, messages = ppob
+    llm = FakeProvider([LLMError("Gemini call failed: TimeoutError: slow")])
+    result = IntakeAgent(journey, messages, llm).run(Script("wife"))
+    assert isinstance(result, ServiceUnavailable)
+    assert result.error == "LLMError: Gemini call failed: TimeoutError: slow"
+
+
 def test_resume_keeps_the_count_one_earlier_failure_plus_one_more_escalates(ppob) -> None:
     journey, messages = ppob
     unclear = {"value": None, "evidence": "", "status": "unclear"}

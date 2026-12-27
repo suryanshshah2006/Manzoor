@@ -21,7 +21,7 @@ If activation is blocked, run once: `Set-ExecutionPolicy -Scope CurrentUser Remo
 
 ```powershell
 ruff check .
-pytest
+pytest --cov=manzoor_rules --cov-branch   # fails below 100% branch coverage
 ```
 
 ## Run the API

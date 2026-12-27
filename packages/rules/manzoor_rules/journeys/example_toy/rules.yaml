@@ -1,0 +1,67 @@
+# TOY journey for testing the engine only. Not real law.
+rules:
+  - id: toy_permit_required
+    description: "Shops selling 1000 or more a month need the toy permit."
+    requirement_id: toy_permit
+    when:
+      all:
+        - eq: {fact: has_shop, value: true}
+        - gte: {fact: monthly_sales, value: 1000}
+    then: {status: CONFIRMED, explanation_key: toy_permit.required}
+    source:
+      title: "TOY - not real law"
+      clause: "TOY - not real law"
+      url: "https://example.com/toy-not-real-law"
+      retrieved_on: "2026-12-27"
+
+  - id: toy_permit_small_seller
+    description: "Sellers under 1000 a month do not need the toy permit."
+    requirement_id: toy_permit
+    when:
+      lte: {fact: monthly_sales, value: 999}
+    then: {status: INAPPLICABLE, explanation_key: toy_permit.small_seller}
+    source:
+      title: "TOY - not real law"
+      clause: "TOY - not real law"
+      url: "https://example.com/toy-not-real-law"
+      retrieved_on: "2026-12-27"
+
+  - id: toy_signboard_metro
+    description: "Metro shops must follow toy signboard rules."
+    requirement_id: toy_signboard
+    when:
+      all:
+        - eq: {fact: has_shop, value: true}
+        - eq: {fact: city_tier, value: metro}
+    then: {status: CONDITIONAL, explanation_key: toy_signboard.metro_rules}
+    source:
+      title: "TOY - not real law"
+      clause: "TOY - not real law"
+      url: "https://example.com/toy-not-real-law"
+      retrieved_on: "2026-12-27"
+
+  - id: toy_signboard_not_needed
+    description: "No signboard needed without a shop, or outside metros."
+    requirement_id: toy_signboard
+    when:
+      any:
+        - not: {eq: {fact: has_shop, value: true}}
+        - in: {fact: city_tier, values: [town, village]}
+    then: {status: INAPPLICABLE, explanation_key: toy_signboard.not_needed}
+    source:
+      title: "TOY - not real law"
+      clause: "TOY - not real law"
+      url: "https://example.com/toy-not-real-law"
+      retrieved_on: "2026-12-27"
+
+  - id: toy_sales_ledger
+    description: "Everyone with zero or more sales keeps a toy sales ledger."
+    requirement_id: toy_ledger
+    when:
+      gte: {fact: monthly_sales, value: 0}
+    then: {status: CONFIRMED, explanation_key: toy_ledger.keep_records}
+    source:
+      title: "TOY - not real law"
+      clause: "TOY - not real law"
+      url: "https://example.com/toy-not-real-law"
+      retrieved_on: "2026-12-27"

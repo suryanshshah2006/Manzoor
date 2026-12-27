@@ -1,0 +1,15 @@
+# TOY journey for testing the engine only. Not real law.
+facts:
+  - name: monthly_sales
+    type: number
+    question_hint: "About how much do you sell in a month, in rupees?"
+    blocking_weight: 3
+  - name: has_shop
+    type: bool
+    question_hint: "Do you sell from a shop (not only from home)?"
+    blocking_weight: 2
+  - name: city_tier
+    type: enum
+    allowed: [metro, town, village]
+    question_hint: "Is your business in a metro city, a town, or a village?"
+    blocking_weight: 1

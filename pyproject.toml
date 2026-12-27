@@ -13,6 +13,8 @@ dependencies = [
     "uvicorn",
     "pydantic>=2",
     "pydantic-settings",
+    "pyyaml>=6.0.5",
+    "jsonschema>=4.26.0",
 ]
 
 [project.optional-dependencies]
@@ -23,14 +25,13 @@ dev = [
     "httpx",
 ]
 
-[tool.setuptools]
-packages = ["manzoor_rules", "manzoor_speech", "manzoor_agents", "manzoor_api"]
+[tool.setuptools.packages.find]
+where = ["packages/rules", "packages/speech", "services/agents", "services/api"]
+include = ["manzoor_*"]
+namespaces = true  # so journey pack folders (YAML only) are shipped as package data
 
-[tool.setuptools.package-dir]
-manzoor_rules = "packages/rules/manzoor_rules"
-manzoor_speech = "packages/speech/manzoor_speech"
-manzoor_agents = "services/agents/manzoor_agents"
-manzoor_api = "services/api/manzoor_api"
+[tool.setuptools.package-data]
+"*" = ["*.yaml"]
 
 [tool.ruff]
 target-version = "py311"
@@ -46,3 +47,11 @@ known-first-party = ["manzoor_rules", "manzoor_speech", "manzoor_agents", "manzo
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+[tool.coverage.run]
+source = ["manzoor_rules"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true

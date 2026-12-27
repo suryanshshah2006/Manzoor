@@ -29,7 +29,7 @@ Users:
    and a **citation** (document, section/clause, URL) to official material.
 6. Ambiguous or unsupported cases → **escalate** to a human (CA) with the full case file.
 7. **One journey only.** No general chatbot features. The journey is a pluggable "journey pack"
-   (`packages/rules/journeys/<name>/`), because EY may hand us a different prescribed journey and test
+   (`packages/rules/manzoor_rules/journeys/<name>/`), because EY may hand us a different prescribed journey and test
    data in Round 2.
 
 ## Data and privacy rules
@@ -63,7 +63,7 @@ LLM: behind one `LLMProvider` interface so we can swap models and run the plain-
 apps/web/            Next.js (TypeScript): applicant voice UI + CA dashboard
 services/api/        FastAPI app, routes, auth stub
 services/agents/     LangGraph graph + the four agents
-packages/rules/      rules engine + journeys/gst_registration_proprietorship/*.yaml
+packages/rules/      rules engine + manzoor_rules/journeys/gst_registration_proprietorship/*.yaml
 packages/speech/     SpeechProvider implementations
 eval/                synthetic personas, audio test set, benchmark runner, reports
 docs/                PLAN.md, sources.md, decisions/ (short design notes)
@@ -80,6 +80,8 @@ docs/                PLAN.md, sources.md, decisions/ (short design notes)
   has a recorded-fixture mode so tests run offline.
 - Each rule in YAML has: `id`, `when` (conditions on facts), `then` (requirement + status),
   `source` (title, clause, URL, retrieved_on). A rule without a source fails CI.
+- In rule conditions, `known(x)` is FALSE (never UNKNOWN) when `x` is missing, so `known()` never
+  triggers a question; use a comparison on `x` if the engine should ask for it.
 - Small PRs. Every task ends with: tests passing, `ruff` clean, a short summary of what changed and
   what is still unverified.
 - If you are unsure of a GST rule, **do not invent it**: add it to `docs/sources.md` under

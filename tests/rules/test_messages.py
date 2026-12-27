@@ -7,9 +7,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rules_helpers import notice_section, write_journey
+from rules_helpers import notice_section, reply_section, write_journey
 
 from manzoor_rules import (
+    ALLOWED_PHRASES,
     JOURNEYS_DIR,
     LANGS,
     FactType,
@@ -283,6 +284,7 @@ def _base_messages() -> dict:
         },
         "explanations": {"r1.why": {"cite": "TOY, TOY - not real law", **TEXT}},
         "notice": notice_section(["req1"]),
+        "reply": reply_section(),
     }
 
 
@@ -423,7 +425,185 @@ REFUSALS = [
     ("notice-only banned word in a plain name",
      _mutated(lambda d: d["notice"]["documents"]["req1"].update(en="illegal demand")),
      "notice.documents.req1.en: banned wording 'illegal'"),
+    # ---- reply section
+    ("no reply section", _mutated(lambda d: d.pop("reply")), "'reply' is a required property"),
+    ("no draft notice", _mutated(lambda d: d["reply"].pop("draft_notice")),
+     "'draft_notice' is a required property"),
+    ("missing letter text", _mutated(lambda d: d["reply"]["letter"].pop("closing")),
+     "'closing' is a required property"),
+    ("unknown letter text", _mutated(lambda d: d["reply"]["letter"].update(ps={"en": "x"})),
+     "Additional properties are not allowed ('ps' was unexpected)"),
+    ("letter text in Hindi", _mutated(lambda d: d["reply"]["letter"]["closing"].update(hi="x")),
+     "Additional properties are not allowed ('hi' was unexpected)"),
+    ("letter cite missing", _mutated(lambda d: d["reply"]["letter"]["header"].pop("cite")),
+     "'cite' is a required property"),
+    ("letter cite where the Decision gives it",
+     _mutated(lambda d: d["reply"]["letter"]["listed_document"].update(cite="TOY, 6A")),
+     "Additional properties are not allowed ('cite' was unexpected)"),
+    ("missing checklist text", _mutated(lambda d: d["reply"]["checklist"].pop("clear_copy")),
+     "'clear_copy' is a required property"),
+    ("missing open item text", _mutated(lambda d: d["reply"]["open_items"].pop("with_ca")),
+     "'with_ca' is a required property"),
+    ("letter placeholder not allowed",
+     _mutated(lambda d: d["reply"]["letter"]["listed_document"].update(en="{item} {quote}")),
+     "reply.letter.listed_document.en: placeholder {quote} is not allowed here "
+     "(allowed: {document}, {item})"),
+    ("letter placeholder malformed",
+     _mutated(lambda d: d["reply"]["letter"]["unlisted_document"].update(en="{item:>3}")),
+     "reply.letter.unlisted_document.en: only plain {name} placeholders are allowed"),
+    ("letter blank missing", _mutated(lambda d: d["reply"]["letter"]["header"].update(en="Reply")),
+     "reply.letter.header.en: has 0 [blank](s), expected 1 (one per open item: reference_no)"),
+    ("letter blank without an open item",
+     _mutated(lambda d: d["reply"]["letter"]["closing"].update(en="Thanks [date]")),
+     "reply.letter.closing.en: has 1 [blank](s), expected 0 (one per open item: none)"),
+    ("draft notice placeholder",
+     _mutated(lambda d: d["reply"]["draft_notice"].update(hi="DRAFT {item}")),
+     "reply.draft_notice.hi: placeholder {item} is not allowed here (allowed: none)"),
+    ("checklist placeholder not allowed",
+     _mutated(lambda d: d["reply"]["checklist"]["clear_copy"].update(en="{item} {document}")),
+     "reply.checklist.clear_copy.en: placeholder {document} is not allowed here"),
+    ("checklist languages differ",
+     _mutated(lambda d: d["reply"]["checklist"]["attach_document"].update(hi="{item}")),
+     "reply.checklist.attach_document: the three languages use different placeholders"),
+    ("open item placeholder not allowed",
+     _mutated(lambda d: d["reply"]["open_items"]["reference_no"].update(en="{item}")),
+     "reply.open_items.reference_no.en: placeholder {item} is not allowed here (allowed: none)"),
+    ("banned in letter", _mutated(lambda d: d["reply"]["letter"]["closing"].update(
+        cite="TOY, c", en="Registration granted, guaranteed")),
+     "reply.letter.closing.en: banned wording 'guarant'"),
+    ("accusing word in checklist",
+     _mutated(lambda d: d["reply"]["checklist"]["clear_copy"].update(hi="{item} yeh galat hai")),
+     "reply.checklist.clear_copy.hi: banned wording 'galat'"),
+    ("accusing word in letter",
+     _mutated(lambda d: d["reply"]["letter"]["needs_ca"].update(en="{item} illegal demand [x]")),
+     "reply.letter.needs_ca.en: banned wording 'illegal'"),
 ]  # fmt: skip
+
+
+# ---- the one exception: "approval" in the 8(vi) phrase of the unlisted letter text ---------
+
+PHRASE_8VI = "approval of the concerned Deputy/Assistant Commissioner"
+
+
+def _with(where: list[str], value: str):
+    def change(doc):
+        target = doc
+        for key in where[:-1]:
+            target = target[key]
+        target[where[-1]] = value
+
+    return _mutated(change)
+
+
+def test_approval_phrase_of_8vi_is_allowed_in_the_unlisted_letter_text(tmp_path: Path) -> None:
+    doc = _with(
+        ["reply", "letter", "unlisted_document", "en"], f"{{item}} only after the {PHRASE_8VI}."
+    )
+    messages = _load(tmp_path, doc)
+    assert PHRASE_8VI in messages.reply.letter["unlisted_document"].en
+
+
+APPROVAL_ELSEWHERE = [
+    ("other letter text", ["reply", "letter", "listed_document", "en"],
+     f"{{item}} {{document}} {PHRASE_8VI}"),
+    ("phrase plus another approval", ["reply", "letter", "unlisted_document", "en"],
+     f"{{item}} {PHRASE_8VI}; approved."),
+    ("phrase in another case", ["reply", "letter", "unlisted_document", "en"],
+     "{item} Approval of the concerned Deputy/Assistant Commissioner"),
+    ("phrase cut short", ["reply", "letter", "unlisted_document", "en"],
+     "{item} approval of the concerned Deputy Commissioner"),
+    ("checklist", ["reply", "checklist", "clear_copy", "en"], f"{{item}} {PHRASE_8VI}"),
+    ("open item", ["reply", "open_items", "with_ca", "en"], f"{{item}} {PHRASE_8VI}"),
+    ("draft notice", ["reply", "draft_notice", "en"], f"DRAFT {PHRASE_8VI}"),
+    ("notice verdict", ["notice", "verdicts", "unlisted_document", "en"],
+     f"{{quote}} {PHRASE_8VI}"),
+    ("system text", ["system", "escalation", "en"], PHRASE_8VI),
+    ("explanation", ["explanations", "r1.why", "en"], PHRASE_8VI),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("where", "value"), [c[1:] for c in APPROVAL_ELSEWHERE], ids=[c[0] for c in APPROVAL_ELSEWHERE]
+)
+def test_approval_anywhere_else_is_still_refused(tmp_path: Path, where, value) -> None:
+    with pytest.raises(JourneyLoadError) as info:
+        _load(tmp_path, _with(where, value))
+    assert any("banned wording" in p and "pprov" in p for p in info.value.problems)
+
+
+def test_only_one_exception_exists() -> None:
+    assert ALLOWED_PHRASES == {("reply.letter.unlisted_document", "en"): PHRASE_8VI}
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_product_name_is_refused_even_in_the_draft_notice(tmp_path, lang) -> None:
+    with pytest.raises(JourneyLoadError, match="banned wording"):
+        _load(tmp_path, _with(["reply", "draft_notice", lang], "DRAFT. Manzoor submits nothing."))
+
+
+def test_reply_texts_have_no_banned_word_except_the_8vi_phrase(ppob) -> None:
+    """Independent of the loader: the PPOB reply texts, with only the exact phrase removed."""
+    _, messages = ppob
+    patterns = [re.compile(unicodedata.normalize("NFC", p), re.IGNORECASE) for p in BANNED_IN_TEST]
+    exceptions = {("reply.letter.unlisted_document", "en"): PHRASE_8VI}
+    for where, lang, value in messages.reply.all_texts():
+        value = unicodedata.normalize("NFC", value)
+        phrase = exceptions.get((where, lang))
+        if phrase is not None:
+            phrase = unicodedata.normalize("NFC", phrase)
+            assert phrase in value, (where, lang)
+            value = value.replace(phrase, "")
+        hits = [p.pattern for p in patterns if p.search(value)]
+        assert not hits, (where, lang, hits)
+
+
+LETTER = {
+    "header": "Reply in FORM GST REG-04 to the notice in FORM GST REG-03, Reference No. [Reference No. of the notice]",  # noqa: E501
+    "listed_document": "Item {item}: The requested document ({document}) is enclosed.",
+    "allowed_ground_a": "Item {item}: A complete and legible copy of the document is enclosed.",
+    "allowed_ground_b": "Item {item}: Additional documents confirming the address of the place of business are enclosed: [list the documents].",  # noqa: E501
+    "allowed_ground_c": "Item {item}: The complete address of the place of business is: [complete address]. The supporting document is enclosed.",  # noqa: E501
+    "allowed_ground_d": "Item {item}: [Clarification regarding the cancelled or suspended GSTIN - to be completed with your CA]",  # noqa: E501
+    "should_not_be_sought": "Item {item}: It is respectfully submitted that, as per para {para} of CBIC Instruction No. 03/2025-GST dated 17.04.2025, {document} is not required in the applicant's case. The documents listed in that paragraph for the applicant's case are enclosed.",  # noqa: E501
+    "query_should_not_be_raised": "Item {item}: It is respectfully submitted that para {para} of CBIC Instruction No. 03/2025-GST dated 17.04.2025 provides that a query should not be raised by the officer seeking original physical copies of these documents. Copies of the documents are enclosed.",  # noqa: E501
+    "unlisted_document": "Item {item}: It is respectfully submitted that this document is not among the documents listed for registration. Para 8(vi) of CBIC Instruction No. 03/2025-GST dated 17.04.2025 provides that a document apart from the listed documents may be sought only after the approval of the concerned Deputy/Assistant Commissioner. The applicant would be grateful to be informed whether this document is still required.",  # noqa: E501
+    "needs_ca": "Item {item}: [To be completed with your CA]",
+    "not_on_their_path": "Item {item}: [To be completed with your CA]",
+    "closing": "The applicant requests that the application be processed on the basis of the above reply and the documents enclosed.",  # noqa: E501
+    "signature": "[Name of the applicant]",
+}  # fmt: skip
+LETTER_CITES = {
+    "header": CITE + "8(vii)",
+    "allowed_ground_a": CITE + "8(v)(a)",
+    "allowed_ground_b": CITE + "8(v)(b)",
+    "allowed_ground_c": CITE + "8(v)(c)",
+    "allowed_ground_d": CITE + "8(v)(d)",
+    "unlisted_document": CITE + "8(vi)",
+    "closing": CITE + "8(vii)",
+}
+
+
+def test_letter_texts_are_exactly_the_reviewed_ones(ppob) -> None:
+    _, messages = ppob
+    assert {key: entry.en for key, entry in messages.reply.letter.items()} == LETTER
+    assert {k: e.cite for k, e in messages.reply.letter.items() if e.cite} == LETTER_CITES
+
+
+def test_draft_notice_says_it_is_a_draft_in_every_language(ppob) -> None:
+    _, messages = ppob
+    notice = messages.reply.draft_notice
+    assert notice.en == (
+        "DRAFT: check every line before you submit it on the GST portal. "
+        "This app does not submit anything."
+    )
+    assert notice.hi == (
+        "DRAFT: GST portal par submit karne se pehle har line jaanch lein. "
+        "Is app se kuch bhi apne aap submit nahi hota."
+    )
+    assert unicodedata.normalize("NFC", notice.hi_deva) == unicodedata.normalize(
+        "NFC",
+        "ड्राफ़्ट: GST पोर्टल पर सबमिट करने से पहले हर लाइन जाँच लें। इस ऐप से कुछ भी अपने आप सबमिट नहीं होता।",
+    )
 
 
 @pytest.mark.parametrize(

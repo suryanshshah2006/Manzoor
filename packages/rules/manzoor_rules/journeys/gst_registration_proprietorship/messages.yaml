@@ -595,3 +595,96 @@ notice:
       hi: "Agar notice jaari hone ki tareekh se 7 working days ke andar jawaab nahi diya gaya, to officer likhit kaaran darj karke application reject kar sakte hain."
       hi_deva: "अगर नोटिस जारी होने की तारीख़ से 7 कार्य दिवस के अंदर जवाब नहीं दिया गया, तो अधिकारी लिखित कारण दर्ज करके आवेदन अस्वीकार कर सकते हैं।"
       en: "If no reply is given within 7 working days from the date the notice was issued, the officer may, for reasons recorded in writing, reject the application."
+
+# reply: texts of the deterministic REG-04 reply draft (manzoor_agents.reply).
+# letter: English only, for the officer. Placeholders: {item} = the notice's item number,
+# {document} = the requirement's English plain name (notice.documents), {para} = the
+# requirement's clause (e.g. 6A(iii)). listed_document, should_not_be_sought and
+# query_should_not_be_raised take their cite from the Decision; needs_ca, not_on_their_path
+# and signature cite nothing. Every [bracketed blank] has an open item (REPLY_LETTER.blanks).
+# "approval" is banned everywhere except in the exact 8(vi) phrase in unlisted_document.
+reply:
+  draft_notice:
+    hi: "DRAFT: GST portal par submit karne se pehle har line jaanch lein. Is app se kuch bhi apne aap submit nahi hota."
+    hi_deva: "ड्राफ़्ट: GST पोर्टल पर सबमिट करने से पहले हर लाइन जाँच लें। इस ऐप से कुछ भी अपने आप सबमिट नहीं होता।"
+    en: "DRAFT: check every line before you submit it on the GST portal. This app does not submit anything."
+  letter:
+    header:
+      cite: "CBIC Instruction 03/2025, para 8(vii)"
+      en: "Reply in FORM GST REG-04 to the notice in FORM GST REG-03, Reference No. [Reference No. of the notice]"
+    listed_document:
+      en: "Item {item}: The requested document ({document}) is enclosed."
+    allowed_ground_a:
+      cite: "CBIC Instruction 03/2025, para 8(v)(a)"
+      en: "Item {item}: A complete and legible copy of the document is enclosed."
+    allowed_ground_b:
+      cite: "CBIC Instruction 03/2025, para 8(v)(b)"
+      en: "Item {item}: Additional documents confirming the address of the place of business are enclosed: [list the documents]."
+    allowed_ground_c:
+      cite: "CBIC Instruction 03/2025, para 8(v)(c)"
+      en: "Item {item}: The complete address of the place of business is: [complete address]. The supporting document is enclosed."
+    allowed_ground_d:
+      cite: "CBIC Instruction 03/2025, para 8(v)(d)"
+      en: "Item {item}: [Clarification regarding the cancelled or suspended GSTIN - to be completed with your CA]"
+    should_not_be_sought:
+      en: "Item {item}: It is respectfully submitted that, as per para {para} of CBIC Instruction No. 03/2025-GST dated 17.04.2025, {document} is not required in the applicant's case. The documents listed in that paragraph for the applicant's case are enclosed."
+    query_should_not_be_raised:
+      en: "Item {item}: It is respectfully submitted that para {para} of CBIC Instruction No. 03/2025-GST dated 17.04.2025 provides that a query should not be raised by the officer seeking original physical copies of these documents. Copies of the documents are enclosed."
+    unlisted_document:
+      cite: "CBIC Instruction 03/2025, para 8(vi)"
+      en: "Item {item}: It is respectfully submitted that this document is not among the documents listed for registration. Para 8(vi) of CBIC Instruction No. 03/2025-GST dated 17.04.2025 provides that a document apart from the listed documents may be sought only after the approval of the concerned Deputy/Assistant Commissioner. The applicant would be grateful to be informed whether this document is still required."
+    needs_ca:
+      en: "Item {item}: [To be completed with your CA]"
+    not_on_their_path:
+      en: "Item {item}: [To be completed with your CA]"
+    closing:
+      cite: "CBIC Instruction 03/2025, para 8(vii)"
+      en: "The applicant requests that the application be processed on the basis of the above reply and the documents enclosed."
+    signature:
+      en: "[Name of the applicant]"
+  checklist:
+    attach_document:
+      hi: "Item {item}: yeh document lagaayein: {document}."
+      hi_deva: "आइटम {item}: यह दस्तावेज़ लगाएँ: {document}।"
+      en: "Item {item}: attach {document}."
+    clear_copy:
+      hi: "Item {item}: us document ki poori aur saaf copy lagaayein."
+      hi_deva: "आइटम {item}: उस दस्तावेज़ की पूरी और साफ़ कॉपी लगाएँ।"
+      en: "Item {item}: attach a complete, clear copy of the document."
+    address_documents:
+      hi: "Item {item}: kaam ki jagah ka pata confirm karne waale documents lagaayein."
+      hi_deva: "आइटम {item}: काम की जगह के पते की पुष्टि करने वाले दस्तावेज़ लगाएँ।"
+      en: "Item {item}: attach the documents that confirm the address of your work place."
+    address_proof:
+      hi: "Item {item}: poore pate ka saboot dene waala document lagaayein."
+      hi_deva: "आइटम {item}: पूरे पते का सबूत देने वाला दस्तावेज़ लगाएँ।"
+      en: "Item {item}: attach the document that shows the complete address."
+    from_your_list:
+      hi: "Item {item}: apni list ka yeh document lagaayein: {document}."
+      hi_deva: "आइटम {item}: अपनी सूची का यह दस्तावेज़ लगाएँ: {document}।"
+      en: "Item {item}: attach this document from your list: {document}."
+  open_items:
+    reference_no:
+      hi: "Letter ke upar notice ka Reference No. likhein. Yeh notice mein diya hota hai."
+      hi_deva: "पत्र के ऊपर नोटिस का Reference No. लिखें। यह नोटिस में दिया होता है।"
+      en: "At the top of the letter, fill in the notice's Reference No. It is given in the notice."
+    applicant_name:
+      hi: "Letter ke neeche apna naam likhein."
+      hi_deva: "पत्र के नीचे अपना नाम लिखें।"
+      en: "At the end of the letter, fill in your name."
+    ground_b_documents:
+      hi: "Item {item}: pata confirm karne ke liye jo documents laga rahe hain, unke naam likhein."
+      hi_deva: "आइटम {item}: पते की पुष्टि के लिए जो दस्तावेज़ लगा रहे हैं, उनके नाम लिखें।"
+      en: "Item {item}: fill in the names of the documents you attach to confirm the address."
+    ground_c_address:
+      hi: "Item {item}: kaam ki jagah ka poora pata likhein."
+      hi_deva: "आइटम {item}: काम की जगह का पूरा पता लिखें।"
+      en: "Item {item}: fill in the complete address of your work place."
+    ground_d_clarification:
+      hi: "Item {item}: cancel ya suspend hue GSTIN ki safaai kisi CA ke saath likhein."
+      hi_deva: "आइटम {item}: रद्द या निलंबित GSTIN का स्पष्टीकरण किसी CA के साथ लिखें।"
+      en: "Item {item}: write the clarification about the cancelled or suspended GSTIN with a CA."
+    with_ca:
+      hi: "Item {item}: is hisse ka jawaab kisi CA ke saath likhein."
+      hi_deva: "आइटम {item}: इस हिस्से का जवाब किसी CA के साथ लिखें।"
+      en: "Item {item}: write the reply to this item with a CA."

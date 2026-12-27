@@ -35,6 +35,7 @@ from manzoor_agents.notice_reader import (
     notice_schema,
     read_notice,
 )
+from manzoor_agents.reply import LetterLine, OpenItem, ReplyDraft, draft_reply
 
 __all__ = [
     "ESCALATION_REASON",
@@ -66,4 +67,8 @@ __all__ = [
     "find_quote",
     "notice_schema",
     "read_notice",
+    "LetterLine",
+    "OpenItem",
+    "ReplyDraft",
+    "draft_reply",
 ]

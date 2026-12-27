@@ -4,7 +4,8 @@
     python tools/chat_demo.py --notice tests/fixtures/notices/01_ramesh_rent_agreement.txt
 
 With --notice, once intake reaches a Decision the demo reads that (synthetic) REG-03 notice
-with the notice reader and prints the checked report in the chosen language.
+with the notice reader, prints the checked report in the chosen language, then the REG-04
+reply draft (letter in English; checklist and blanks in the chosen language).
 
 Reads LLM_PROVIDER, LLM_MODEL, LLM_THINKING_LEVEL and LLM_API_KEY from .env via Settings.
 With LLM_PROVIDER=fake (the default) it makes no network call and only explains how to switch
@@ -25,6 +26,7 @@ from manzoor_agents import (
     NoticeEscalation,
     NoticeServiceUnavailable,
     ServiceUnavailable,
+    draft_reply,
     read_notice,
     render_notice,
 )
@@ -206,7 +208,23 @@ def show_notice(agent: IntakeAgent, decision, notice: Path, api_key: SecretStr) 
         print(f"    cites: {'; '.join(item.cites) or '-'}")
     if result.dropped:
         print(f"\n[{result.dropped} quote(s) not found in the notice were dropped, then retried]")
+    print_draft(draft_reply(result.report, decision, agent.messages, agent.lang))
     return 0
+
+
+def print_draft(draft) -> None:
+    """The REG-04 reply draft: draft notice first, then letter, checklist and blanks."""
+    print(f"\n{'=' * 60}\n{draft.draft_notice}\n{'=' * 60}\n")
+    print(draft.letter)
+    if draft.checklist:
+        print("\n[checklist]")
+        for line in draft.checklist:
+            print(f"- {line}")
+    if draft.open_items:
+        print("\n[open items]")
+        for item in draft.open_items:
+            print(f"- {item.text}{'  [CA]' if item.needs_ca else ''}")
+    print("\n[no CA items]" if draft.complete else "\n[has CA items: go through them with a CA]")
 
 
 if __name__ == "__main__":

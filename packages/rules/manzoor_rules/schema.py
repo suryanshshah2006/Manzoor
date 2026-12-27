@@ -160,6 +160,70 @@ NOTICE_FIXED: dict[str, NoticeTextSpec] = {
 }
 
 
+@dataclass(frozen=True)
+class LetterTextSpec:
+    """One text of the REG-04 reply letter (English only). has_cite: the entry carries its own
+    cite; False where the cite is the requirement's own clause, or there is nothing to cite.
+    blanks: the open_items key for each [bracketed blank] in the text, in order."""
+
+    has_cite: bool
+    placeholders: frozenset[str]
+    blanks: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class OpenItemSpec:
+    """needs_ca: this blank is for a CA; a draft with one is not complete."""
+
+    placeholders: frozenset[str]
+    needs_ca: bool
+
+
+_ITEM = frozenset({"item"})
+_ITEM_DOC = frozenset({"item", "document"})
+# The reply letter, in the order its parts appear. Item texts use the notice verdict keys.
+REPLY_LETTER: dict[str, LetterTextSpec] = {
+    "header": LetterTextSpec(True, frozenset(), ("reference_no",)),
+    "listed_document": LetterTextSpec(False, _ITEM_DOC),
+    "allowed_ground_a": LetterTextSpec(True, _ITEM),
+    "allowed_ground_b": LetterTextSpec(True, _ITEM, ("ground_b_documents",)),
+    "allowed_ground_c": LetterTextSpec(True, _ITEM, ("ground_c_address",)),
+    "allowed_ground_d": LetterTextSpec(True, _ITEM, ("ground_d_clarification",)),
+    "should_not_be_sought": LetterTextSpec(False, frozenset({"item", "para", "document"})),
+    "query_should_not_be_raised": LetterTextSpec(False, frozenset({"item", "para"})),
+    "unlisted_document": LetterTextSpec(True, _ITEM),
+    "needs_ca": LetterTextSpec(False, _ITEM, ("with_ca",)),
+    "not_on_their_path": LetterTextSpec(False, _ITEM, ("with_ca",)),
+    "closing": LetterTextSpec(True, frozenset()),
+    "signature": LetterTextSpec(False, frozenset(), ("applicant_name",)),
+}
+# What to attach, in the person's language.
+REPLY_CHECKLIST: dict[str, frozenset[str]] = {
+    "attach_document": _ITEM_DOC,  # listed_document
+    "clear_copy": _ITEM,  # allowed_ground_a
+    "address_documents": _ITEM,  # allowed_ground_b
+    "address_proof": _ITEM,  # allowed_ground_c
+    "from_your_list": _ITEM_DOC,  # should_not_be_sought, query_should_not_be_raised
+}
+# One per kind of [bracketed blank] in the letter, in the person's language.
+REPLY_OPEN_ITEMS: dict[str, OpenItemSpec] = {
+    "reference_no": OpenItemSpec(frozenset(), False),
+    "applicant_name": OpenItemSpec(frozenset(), False),
+    "ground_b_documents": OpenItemSpec(_ITEM, False),
+    "ground_c_address": OpenItemSpec(_ITEM, False),
+    "ground_d_clarification": OpenItemSpec(_ITEM, True),
+    "with_ca": OpenItemSpec(_ITEM, True),
+}
+# Exact phrases a banned-word check skips, each only in the one text named. NFC-compared.
+# Only one: it quotes para 8(vi) of CBIC Instruction 03/2025 word for word, in the letter to
+# the officer.
+ALLOWED_PHRASES: dict[tuple[str, str], str] = {
+    ("reply.letter.unlisted_document", "en"): (
+        "approval of the concerned Deputy/Assistant Commissioner"
+    ),
+}
+
+
 def _notice_entries(specs: dict[str, NoticeTextSpec]) -> dict[str, Any]:
     return {
         "type": "object",
@@ -172,11 +236,43 @@ def _notice_entries(specs: dict[str, NoticeTextSpec]) -> dict[str, Any]:
     }
 
 
+def _text_entries(keys: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(keys),
+        "properties": {key: {"$ref": "#/$defs/text"} for key in keys},
+    }
+
+
 MESSAGES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["system", "questions", "explanations", "notice"],
+    "required": ["system", "questions", "explanations", "notice", "reply"],
     "properties": {
+        "reply": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["draft_notice", "letter", "checklist", "open_items"],
+            "properties": {
+                "draft_notice": {"$ref": "#/$defs/text"},
+                "letter": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": list(REPLY_LETTER),
+                    "properties": {
+                        key: {
+                            "$ref": "#/$defs/cited_letter_text"
+                            if spec.has_cite
+                            else "#/$defs/letter_text"
+                        }
+                        for key, spec in REPLY_LETTER.items()
+                    },
+                },
+                "checklist": _text_entries(REPLY_CHECKLIST),
+                "open_items": _text_entries(REPLY_OPEN_ITEMS),
+            },
+        },
         "notice": {
             "type": "object",
             "additionalProperties": False,
@@ -235,6 +331,18 @@ MESSAGES_SCHEMA: dict[str, Any] = {
             "additionalProperties": False,
             "required": ["cite", *_LANGS],
             "properties": {"cite": _TEXT, **_TEXT_FIELDS},
+        },
+        "letter_text": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["en"],
+            "properties": {"en": _TEXT},
+        },
+        "cited_letter_text": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["cite", "en"],
+            "properties": {"cite": _TEXT, "en": _TEXT},
         },
         "cited_text": {
             "type": "object",

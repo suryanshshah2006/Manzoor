@@ -88,6 +88,32 @@ def notice_section(requirements: list[str]) -> dict[str, Any]:
     }
 
 
+def reply_section() -> dict[str, Any]:
+    """A valid messages.yaml `reply` section (fresh dicts)."""
+    from manzoor_rules import REPLY_CHECKLIST, REPLY_LETTER, REPLY_OPEN_ITEMS
+
+    def text(body: str) -> dict[str, str]:
+        return {"hi": body, "hi_deva": body, "en": body}
+
+    def body(key: str, names) -> str:
+        return " ".join([key, *(f"{{{name}}}" for name in sorted(names))])
+
+    letter = {}
+    for key, spec in REPLY_LETTER.items():
+        entry = {"en": " ".join([body(key, spec.placeholders), *(["[blank]"] * len(spec.blanks))])}
+        if spec.has_cite:
+            entry = {"cite": f"TOY, {key}", **entry}
+        letter[key] = entry
+    return {
+        "draft_notice": text("DRAFT: check every line"),
+        "letter": letter,
+        "checklist": {key: text(body(key, names)) for key, names in REPLY_CHECKLIST.items()},
+        "open_items": {
+            key: text(body(key, spec.placeholders)) for key, spec in REPLY_OPEN_ITEMS.items()
+        },
+    }
+
+
 def write_journey(folder: Path, facts: Any = None, rules: Any = None) -> Path:
     """Write facts.yaml / rules.yaml. A list is wrapped; a str is written as raw YAML text."""
     folder.mkdir(parents=True, exist_ok=True)

@@ -1,5 +1,5 @@
 """Load and validate a journey's messages.yaml: system texts, questions per fact, explanations,
-and the notice texts of the REG-03 checker.
+the notice texts of the REG-03 checker and the texts of the REG-04 reply draft.
 
 Loading and checking only. Nothing here renders, fills in or chooses text.
 """
@@ -20,7 +20,15 @@ from jsonschema import Draft202012Validator
 from manzoor_rules.errors import JourneyLoadError
 from manzoor_rules.loader import _read_yaml, _schema_problems
 from manzoor_rules.model import FactType, Journey
-from manzoor_rules.schema import MESSAGES_SCHEMA, NOTICE_FIXED, NOTICE_VERDICTS
+from manzoor_rules.schema import (
+    ALLOWED_PHRASES,
+    MESSAGES_SCHEMA,
+    NOTICE_FIXED,
+    NOTICE_VERDICTS,
+    REPLY_CHECKLIST,
+    REPLY_LETTER,
+    REPLY_OPEN_ITEMS,
+)
 
 MESSAGES_FILE = "messages.yaml"
 LANGS = ("hi", "hi_deva", "en")
@@ -78,9 +86,16 @@ _BANNED = _compile(BANNED_WORDING)
 _NOTICE_BANNED = _BANNED + _compile(NOTICE_BANNED_WORDING)
 
 
-def find_banned_wording(text: str, notice: bool = False) -> list[str]:
-    """Every banned word found in text (as written there). notice=True adds the notice list."""
+BLANK = re.compile(r"\[[^\[\]]+\]")  # a [bracketed blank] in the reply letter
+
+
+def find_banned_wording(text: str, notice: bool = False, allowed: str | None = None) -> list[str]:
+    """Every banned word found in text (as written there). notice=True adds the notice list.
+    allowed: one exact phrase (NFC-compared) that is skipped where it appears; every other
+    occurrence of a banned word in text is still found."""
     normal = unicodedata.normalize("NFC", text)
+    if allowed is not None:
+        normal = normal.replace(unicodedata.normalize("NFC", allowed), " ")
     patterns = _NOTICE_BANNED if notice else _BANNED
     return [m.group(0) for pattern in patterns for m in pattern.finditer(normal)]
 
@@ -128,16 +143,43 @@ class Notice:
 
 
 @dataclass(frozen=True)
+class LetterText:
+    key: str
+    cite: str | None  # None where the cite is the requirement's own clause, or none applies
+    en: str  # the letter goes to the officer in English
+
+
+@dataclass(frozen=True)
+class Reply:
+    draft_notice: Text  # first line of every draft
+    letter: Mapping[str, LetterText]  # exactly REPLY_LETTER
+    checklist: Mapping[str, Text]  # exactly REPLY_CHECKLIST
+    open_items: Mapping[str, Text]  # exactly REPLY_OPEN_ITEMS
+
+    def all_texts(self) -> Iterator[tuple[str, str, str]]:
+        """(where, lang, text) for every reply text, the English-only letter included."""
+        groups = [("reply.draft_notice", self.draft_notice)]
+        groups += [(f"reply.checklist.{k}", t) for k, t in self.checklist.items()]
+        groups += [(f"reply.open_items.{k}", t) for k, t in self.open_items.items()]
+        for where, text in groups:
+            for lang in LANGS:
+                yield where, lang, getattr(text, lang)
+        for key, entry in self.letter.items():
+            yield f"reply.letter.{key}", "en", entry.en
+
+
+@dataclass(frozen=True)
 class Messages:
     questions: Mapping[str, Question]
     explanations: Mapping[str, Explanation]
     system: Mapping[str, Text]  # exactly SYSTEM_KEYS: reask, escalation, notice_escalation,
     # service_unavailable
     notice: Notice
+    reply: Reply
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
         """(where, text) for every system text, question, answer label, explanation and
-        notice text."""
+        notice text. Reply texts: see reply.all_texts()."""
         for key, text in self.system.items():
             yield f"system.{key}", text
         for name, question in self.questions.items():
@@ -177,13 +219,18 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         ),
         system=MappingProxyType({key: _text(raw) for key, raw in doc["system"].items()}),
         notice=_notice(doc["notice"]),
+        reply=_reply(doc["reply"]),
     )
     problems += _notice_problems(messages.notice, journey)
-    for where, text in messages.all_texts():
-        notice = where.startswith("notice.")
-        for lang in LANGS:
-            for word in find_banned_wording(getattr(text, lang), notice=notice):
-                problems.append(f"{MESSAGES_FILE}: {where}.{lang}: banned wording {word!r}")
+    problems += _reply_problems(messages.reply)
+    texts = [
+        (where, lang, getattr(text, lang)) for where, text in messages.all_texts() for lang in LANGS
+    ]
+    for where, lang, value in [*texts, *messages.reply.all_texts()]:
+        strict = where.startswith(("notice.", "reply."))  # no accusing words either
+        allowed = ALLOWED_PHRASES.get((where, lang))
+        for word in find_banned_wording(value, notice=strict, allowed=allowed):
+            problems.append(f"{MESSAGES_FILE}: {where}.{lang}: banned wording {word!r}")
     if problems:
         raise JourneyLoadError(problems)
     return messages
@@ -204,6 +251,39 @@ def _notice(raw: Mapping[str, Any]) -> Notice:
         verdicts=entries("verdicts"),
         fixed=entries("fixed"),
     )
+
+
+def _reply(raw: Mapping[str, Any]) -> Reply:
+    return Reply(
+        draft_notice=_text(raw["draft_notice"]),
+        letter=MappingProxyType(
+            {k: LetterText(k, v.get("cite"), v["en"]) for k, v in raw["letter"].items()}
+        ),
+        checklist=MappingProxyType({k: _text(v) for k, v in raw["checklist"].items()}),
+        open_items=MappingProxyType({k: _text(v) for k, v in raw["open_items"].items()}),
+    )
+
+
+def _reply_problems(reply: Reply) -> list[str]:
+    where = f"{MESSAGES_FILE}: reply"
+    problems = _placeholder_problems(f"{where}.draft_notice", reply.draft_notice, frozenset())
+    for key, entry in reply.letter.items():
+        spec = REPLY_LETTER[key]
+        problems += _lang_placeholder_problems(
+            f"{where}.letter.{key}.en", entry.en, spec.placeholders
+        )
+        found = len(BLANK.findall(entry.en))
+        if found != len(spec.blanks):
+            problems.append(
+                f"{where}.letter.{key}.en: has {found} [blank](s), expected "
+                f"{len(spec.blanks)} (one per open item: {', '.join(spec.blanks) or 'none'})"
+            )
+    for key, text in reply.checklist.items():
+        problems += _placeholder_problems(f"{where}.checklist.{key}", text, REPLY_CHECKLIST[key])
+    for key, text in reply.open_items.items():
+        allowed = REPLY_OPEN_ITEMS[key].placeholders
+        problems += _placeholder_problems(f"{where}.open_items.{key}", text, allowed)
+    return problems
 
 
 def placeholders(text: str) -> set[str]:
@@ -241,20 +321,29 @@ def _notice_problems(notice: Notice, journey: Journey) -> list[str]:
     return problems
 
 
+def _lang_placeholder_problems(where: str, value: str, allowed: frozenset[str]) -> list[str]:
+    """Problems with the placeholders of one text in one language (where ends in .<lang>)."""
+    try:
+        used = placeholders(value)
+    except ValueError as exc:
+        return [f"{where}: {exc}"]
+    return [
+        f"{where}: placeholder {{{name}}} is not allowed here "
+        f"(allowed: {', '.join(f'{{{a}}}' for a in sorted(allowed)) or 'none'})"
+        for name in sorted(used - allowed)
+    ]
+
+
 def _placeholder_problems(where: str, text: Text, allowed: frozenset[str]) -> list[str]:
     problems: list[str] = []
     used: dict[str, set[str]] = {}
     for lang in LANGS:
+        value = getattr(text, lang)
+        problems += _lang_placeholder_problems(f"{where}.{lang}", value, allowed)
         try:
-            used[lang] = placeholders(getattr(text, lang))
-        except ValueError as exc:
-            problems.append(f"{where}.{lang}: {exc}")
+            used[lang] = placeholders(value)
+        except ValueError:
             continue
-        problems += [
-            f"{where}.{lang}: placeholder {{{name}}} is not allowed here "
-            f"(allowed: {', '.join(f'{{{a}}}' for a in sorted(allowed)) or 'none'})"
-            for name in sorted(used[lang] - allowed)
-        ]
     if len({frozenset(names) for names in used.values()}) > 1:
         problems.append(f"{where}: the three languages use different placeholders")
     return problems

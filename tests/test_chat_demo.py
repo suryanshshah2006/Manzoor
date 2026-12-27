@@ -236,6 +236,33 @@ def test_converse_reads_the_notice_after_a_decision_and_prints_the_report(demo, 
     assert "cites: CBIC Instruction 03/2025, para 6A(iii)" in out
     assert "[reply_in_reg04]" in out and "[no_reply_may_reject]" in out
     assert "LLM calls: 3" in out
+    # then the reply draft, draft notice first
+    draft_at = out.index("DRAFT: GST portal par submit karne se pehle har line jaanch lein.")
+    assert out.index("[no_reply_may_reject]") < draft_at
+    assert (
+        "Reply in FORM GST REG-04 to the notice in FORM GST REG-03, "
+        "Reference No. [Reference No. of the notice]" in out
+    )
+    assert "Item 1: It is respectfully submitted that, as per para 6A(iii)" in out
+    assert "[checklist]\n- Item 1: apni list ka yeh document lagaayein:" in out
+    assert "[open items]\n- Letter ke upar notice ka Reference No. likhein." in out
+    assert "[no CA items]" in out
+
+
+def test_print_draft_marks_ca_items(demo, capsys) -> None:
+    from manzoor_agents import Demand, DemandKind, check_notice, draft_reply
+    from manzoor_rules import evaluate
+
+    pack = JOURNEYS_DIR / "gst_registration_proprietorship"
+    journey = load_journey(pack)
+    decision = evaluate(
+        {"premises_type": "owned_by_spouse_or_relative_or_other", "in_sez": False}, journey
+    )
+    report = check_notice([Demand("1. Upload your photograph.", DemandKind.UNCLEAR)], decision)
+    demo.print_draft(draft_reply(report, decision, load_messages(pack, journey), "en"))
+    out = capsys.readouterr().out
+    assert "- Item 1: write the reply to this item with a CA.  [CA]" in out
+    assert "[has CA items: go through them with a CA]" in out and "[checklist]" not in out
 
 
 def test_converse_prints_a_notice_escalation(demo, capsys) -> None:

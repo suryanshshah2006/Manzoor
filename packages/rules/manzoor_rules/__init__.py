@@ -10,10 +10,12 @@ from manzoor_rules.messages import (
     MESSAGES_FILE,
     NOTICE_BANNED_WORDING,
     Explanation,
+    LetterText,
     Messages,
     Notice,
     NoticeText,
     Question,
+    Reply,
     Text,
     find_banned_wording,
     load_messages,
@@ -30,9 +32,17 @@ from manzoor_rules.results import (
     Result,
     TraceEntry,
 )
-from manzoor_rules.schema import NOTICE_FIXED, NOTICE_VERDICTS
+from manzoor_rules.schema import (
+    ALLOWED_PHRASES,
+    NOTICE_FIXED,
+    NOTICE_VERDICTS,
+    REPLY_CHECKLIST,
+    REPLY_LETTER,
+    REPLY_OPEN_ITEMS,
+)
 
 __all__ = [
+    "ALLOWED_PHRASES",
     "BANNED_WORDING",
     "JOURNEYS_DIR",
     "LANGS",
@@ -40,11 +50,16 @@ __all__ = [
     "NOTICE_BANNED_WORDING",
     "NOTICE_FIXED",
     "NOTICE_VERDICTS",
+    "REPLY_CHECKLIST",
+    "REPLY_LETTER",
+    "REPLY_OPEN_ITEMS",
     "Explanation",
+    "LetterText",
     "Messages",
     "Notice",
     "NoticeText",
     "Question",
+    "Reply",
     "Text",
     "find_banned_wording",
     "load_messages",

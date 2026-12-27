@@ -1,0 +1,1 @@
+"""Manzoor FastAPI service."""

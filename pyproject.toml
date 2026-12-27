@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "manzoor"
+version = "0.1.0"
+description = "Voice-first assistant for one regulatory journey (mock GST registration)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic>=2",
+    "pydantic-settings",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "httpx",
+]
+
+[tool.setuptools]
+packages = ["manzoor_rules", "manzoor_speech", "manzoor_agents", "manzoor_api"]
+
+[tool.setuptools.package-dir]
+manzoor_rules = "packages/rules/manzoor_rules"
+manzoor_speech = "packages/speech/manzoor_speech"
+manzoor_agents = "services/agents/manzoor_agents"
+manzoor_api = "services/api/manzoor_api"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["manzoor_rules", "manzoor_speech", "manzoor_agents", "manzoor_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

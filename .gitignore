@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.venv/
+
+# Node
+node_modules/
+.next/
+npm-debug.log*
+
+# Secrets
+.env
+
+# Sensitive data (never commit)
+recordings/
+uploads/
+eval/audio/
+
+# Editors / OS
+.DS_Store
+Thumbs.db

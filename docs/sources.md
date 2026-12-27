@@ -13,7 +13,7 @@ Only official text goes here. The rules engine may only encode what is written i
 - Subject: Instructions for processing of applications for GST registration – regarding.
 - URL: https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf
 - Retrieved: 27 Dec 2026 (copy saved by the team; 8 pages)
-- Text copied from the PDF's text layer by Claude. Checked by: ________ (initials, date)
+- Text copied from the PDF's text layer by Claude. Checked by: SS, 27 Dec 2026 — all 16 blocks machine-compared with the PDF text, exact match
 
 ### Para 3 — what officers' queries are about (problem evidence)
 > An analysis of the information/clarifications/documents sought in FORM GST REG-03 reveals
@@ -174,8 +174,7 @@ Not copied (not needed for our journey): paras 1–2, 4–5, 6B(ii), 8(i), 8(iii
 
 - URL: https://tutorial.gst.gov.in/userguide/registration/Apply_for_Registration_Normal_Taxpayer.htm
 - Section 21(e), "Principal Place of Business" tab. Retrieved 27 Dec 2026.
-- Checked against live page by: ________
-
+- Checked against live page by: SS, 27 Dec 2026
 > For Own premises – Any document in support of the ownership of the premises like Latest
 > Property Tax Receipt or Municipal Khata copy or copy of Electricity Bill.
 >
@@ -224,3 +223,15 @@ decided to register. If asked "do I have to register?", the engine answers UNRES
 - [ ] Para 9(iv) lets Chief Commissioners issue trade notices on acceptable local documents.
       Search for a Rajasthan (Jaipur zone) trade notice.
 - [ ] S3: thresholds and compulsory-registration cases (later slice).
+- [ ] PPOB pack — UNRESOLVED (not_stated_in_source): may an officer ask for original physical
+      copies on non-owned premises? 6A(i) forbids it only for owned premises.
+- [ ] PPOB pack — UNRESOLVED (not_stated_in_source): may an officer demand a registered rent
+      agreement on owned premises (6A(i)) or rented premises with no agreement (6A(v))? S1 is silent.
+- [ ] PPOB pack — reading to confirm: 6A(iib) "no additional documents pertaining to the lessor
+      should be sought" is read as covering the lessor's ownership proof as well as identity proof.
+- [ ] PPOB pack — reading to confirm: 6A(iva) "documents ... relating to the ownership of the
+      premises" is encoded as the lessor's ownership proof (it does not say whose ownership).
+- [ ] PPOB pack — reading to confirm: 6A(iii) "no additional documents from the applicant should be
+      sought" is applied to every document outside the consent set, except SEZ documents (6A(vi)).
+- [ ] Unlisted documents on any pathway: para 8(vi) requires Deputy/Assistant Commissioner approval.
+      This is handled by the notice agent, not the PPOB table.

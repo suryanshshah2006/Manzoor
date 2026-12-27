@@ -60,6 +60,7 @@ RULES_SCHEMA: dict[str, Any] = {
                             "enum": ["CONFIRMED", "CONDITIONAL", "INAPPLICABLE", "UNRESOLVED"]
                         },
                         "explanation_key": _IDENT,
+                        "reason": _IDENT,
                     },
                 },
                 "source": {

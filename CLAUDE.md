@@ -80,6 +80,8 @@ docs/                PLAN.md, sources.md, decisions/ (short design notes)
   has a recorded-fixture mode so tests run offline.
 - Each rule in YAML has: `id`, `when` (conditions on facts), `then` (requirement + status),
   `source` (title, clause, URL, retrieved_on). A rule without a source fails CI.
+- The PPOB `rules.yaml` is generated: edit `tools/gen_ppob_rules.py` and run
+  `python tools/gen_ppob_rules.py`. Never edit that YAML by hand; a test fails if they differ.
 - In rule conditions, `known(x)` is FALSE (never UNKNOWN) when `x` is missing, so `known()` never
   triggers a question; use a comparison on `x` if the engine should ask for it.
 - Small PRs. Every task ends with: tests passing, `ruff` clean, a short summary of what changed and

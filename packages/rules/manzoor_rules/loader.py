@@ -168,6 +168,7 @@ def _build_rules(
                 when=when,
                 status=Status(raw["then"]["status"]),
                 explanation_key=raw["then"]["explanation_key"],
+                reason=raw["then"].get("reason"),
                 source=Source(src["title"], src["clause"], src["url"], src["retrieved_on"]),
             )
         )

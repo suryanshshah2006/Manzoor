@@ -1,0 +1,26 @@
+# GST registration (FORM GST REG-01), proprietorship.
+# Slice 1: proof of principal place of business (PPOB) only, from S1 para 6A (docs/sources.md).
+# blocking_weight sets the order of questions: premises_type first, in_sez last. The dependent
+# facts are asked only on the pathways whose rules mention them.
+facts:
+  - name: premises_type
+    type: enum
+    allowed: [owned_by_applicant, rented_or_leased, owned_by_spouse_or_relative_or_other, shared]
+    question_hint: "Is your business place your own, rented or leased, owned by your spouse, a relative or someone else, or shared with others?"
+    blocking_weight: 50
+  - name: in_sez
+    type: bool
+    question_hint: "Is your business place inside a Special Economic Zone (SEZ), or are you an SEZ developer?"
+    blocking_weight: 10
+  - name: rent_agreement_available
+    type: bool
+    question_hint: "Do you have a rent or lease agreement for this place?"
+    blocking_weight: 40
+  - name: utility_in_applicant_name
+    type: bool
+    question_hint: "Is the electricity or water connection at this place in your own name?"
+    blocking_weight: 30
+  - name: rent_agreement_registered
+    type: bool
+    question_hint: "Is your rent or lease agreement registered?"
+    blocking_weight: 20

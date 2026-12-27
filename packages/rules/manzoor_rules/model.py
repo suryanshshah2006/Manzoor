@@ -71,6 +71,7 @@ class Rule:
     status: Status
     explanation_key: str
     source: Source
+    reason: str | None = None  # optional, e.g. "not_stated_in_source" for UNRESOLVED
 
 
 @dataclass(frozen=True)

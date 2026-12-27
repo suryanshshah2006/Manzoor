@@ -69,7 +69,12 @@ def evaluate(facts: Mapping[str, FactValue], journey: Journey) -> Result:
             rule = fired[0]
             decided.append(
                 RequirementResult(
-                    requirement_id, rule.status, rule.explanation_key, rule.id, rule.source
+                    requirement_id,
+                    rule.status,
+                    rule.explanation_key,
+                    rule.id,
+                    rule.source,
+                    reason=rule.reason,
                 )
             )
         elif unknown:

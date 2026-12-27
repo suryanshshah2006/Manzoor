@@ -273,7 +273,7 @@ def emit():
             else:
                 out.append("      all:")
                 out += [f"        - {leaf(c)}" for c in leaves]
-            then = f"status: {status}, explanation_key: {req}.{suffix}"
+            then = f"status: {status}, explanation_key: {req}.{para}.{suffix}"
             if code == "N":
                 then += ", reason: not_stated_in_source"
             out.append(f"    then: {{{then}}}")

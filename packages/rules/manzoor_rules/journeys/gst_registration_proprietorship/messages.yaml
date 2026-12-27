@@ -1,0 +1,457 @@
+# Questions and explanations for the PPOB journey, in Hinglish (hi), Hindi (hi_deva) and English.
+# Hand-maintained. Checked on load by manzoor_rules.load_messages: every fact and every
+# explanation_key in rules.yaml must be here, no extras, cites must match the rule clauses,
+# and no wording may claim an outcome (approved / manzoor / pakka / guaranteed / ...).
+# Explanations say only what the cited paragraph of CBIC Instruction 03/2025 says.
+
+questions:
+  premises_type:
+    hi: "Aapki dukaan ya kaam ki jagah kiski hai: aapki apni, kiraye ki, pati/patni, rishtedaar ya kisi aur ki, ya kisi ke saath share ki hui?"
+    hi_deva: "आपकी दुकान या काम की जगह किसकी है: आपकी अपनी, किराये की, पति/पत्नी, रिश्तेदार या किसी और की, या किसी के साथ साझा की हुई?"
+    en: "Whose is your shop or work place: your own, rented or leased, your spouse's, a relative's or someone else's, or shared with someone?"
+    answers:
+      "owned_by_applicant": {hi: "Meri apni", hi_deva: "मेरी अपनी", en: "My own"}
+      "rented_or_leased": {hi: "Kiraye ya lease pe", hi_deva: "किराये या लीज़ पर", en: "Rented or leased"}
+      "owned_by_spouse_or_relative_or_other": {hi: "Pati/patni, rishtedaar ya kisi aur ki", hi_deva: "पति/पत्नी, रिश्तेदार या किसी और की", en: "My spouse's, a relative's or someone else's"}
+      "shared": {hi: "Kisi ke saath share ki hui", hi_deva: "किसी के साथ साझा की हुई", en: "Shared with someone"}
+  in_sez:
+    hi: "Kya aapki kaam ki jagah SEZ (Special Economic Zone) mein hai, ya aap SEZ developer hain?"
+    hi_deva: "क्या आपकी काम की जगह SEZ (विशेष आर्थिक क्षेत्र) में है, या आप SEZ डेवलपर हैं?"
+    en: "Is your work place in an SEZ (Special Economic Zone), or are you an SEZ developer?"
+    answers:
+      "true": {hi: "Haan", hi_deva: "हाँ", en: "Yes"}
+      "false": {hi: "Nahi", hi_deva: "नहीं", en: "No"}
+  rent_agreement_available:
+    hi: "Kya is jagah ka rent agreement (kiraye ka agreement) aapke paas hai?"
+    hi_deva: "क्या इस जगह का किरायानामा (रेंट एग्रीमेंट) आपके पास है?"
+    en: "Do you have a rent or lease agreement for this place?"
+    answers:
+      "true": {hi: "Haan, hai", hi_deva: "हाँ, है", en: "Yes, I have one"}
+      "false": {hi: "Nahi hai", hi_deva: "नहीं है", en: "No"}
+  utility_in_applicant_name:
+    hi: "Is jagah ka bijli ya paani ka connection aapke naam pe hai?"
+    hi_deva: "इस जगह का बिजली या पानी का कनेक्शन आपके नाम पर है?"
+    en: "Is the electricity or water connection for this place in your name?"
+    answers:
+      "true": {hi: "Haan, mere naam pe", hi_deva: "हाँ, मेरे नाम पर", en: "Yes, in my name"}
+      "false": {hi: "Nahi", hi_deva: "नहीं", en: "No"}
+  rent_agreement_registered:
+    hi: "Kya aapka rent agreement registered hai?"
+    hi_deva: "क्या आपका किरायानामा रजिस्टर्ड है?"
+    en: "Is your rent agreement registered?"
+    answers:
+      "true": {hi: "Haan, registered hai", hi_deva: "हाँ, रजिस्टर्ड है", en: "Yes, it is registered"}
+      "false": {hi: "Nahi, registered nahi hai", hi_deva: "नहीं, रजिस्टर्ड नहीं है", en: "No, it is not registered"}
+
+explanations:
+
+  # ---- ownership_proof_applicant
+  ownership_proof_applicant.i.required:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Jagah aapki apni hai, iska koi ek document upload karein: property tax ki latest raseed, nagar nigam ki khata copy, ya aapke naam ka bijli ka bill, ya inke jaisa koi document jaise paani ka bill. Koi ek document kaafi hona chahiye."
+    hi_deva: "जगह आपकी अपनी है, इसका कोई एक दस्तावेज़ अपलोड करें: प्रॉपर्टी टैक्स की ताज़ा रसीद, नगर निगम की खाता कॉपी, या आपके नाम का बिजली का बिल, या इनके जैसा कोई दस्तावेज़ जैसे पानी का बिल। कोई एक दस्तावेज़ काफ़ी होना चाहिए।"
+    en: "Upload one document showing you own the place: the latest property tax receipt, the municipal khata copy, or the electricity bill in your name, or a similar document such as a water bill. Any one document should be sufficient."
+  ownership_proof_applicant.iia.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aapke case mein jagah aapki apni hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपकी अपनी होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that you own the place is not needed in your situation."
+  ownership_proof_applicant.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein jagah aapki apni hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपकी अपनी होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that you own the place is not needed in your situation."
+  ownership_proof_applicant.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein jagah aapki apni hone ka saboot zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में जगह आपकी अपनी होने का सबूत ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "Proof that you own the place is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  ownership_proof_applicant.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein jagah aapki apni hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपकी अपनी होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that you own the place is not needed in your situation."
+  ownership_proof_applicant.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein jagah aapki apni hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपकी अपनी होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that you own the place is not needed in your situation."
+
+  # ---- rent_or_lease_agreement
+  rent_or_lease_agreement.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein rent agreement zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है।"
+    en: "A rent or lease agreement is not needed in your situation."
+  rent_or_lease_agreement.iia.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Apna valid rent agreement upload karein."
+    hi_deva: "अपना मान्य किरायानामा अपलोड करें।"
+    en: "Upload your valid rent or lease agreement."
+  rent_or_lease_agreement.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein rent agreement zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है।"
+    en: "A rent or lease agreement is not needed in your situation."
+  rent_or_lease_agreement.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein rent agreement zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "A rent or lease agreement is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  rent_or_lease_agreement.iva.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Apne rent agreement ki copy upload karein."
+    hi_deva: "अपने किरायानामे की कॉपी अपलोड करें।"
+    en: "Upload a copy of your rent or lease agreement."
+  rent_or_lease_agreement.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein rent agreement zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है।"
+    en: "A rent or lease agreement is not needed in your situation."
+
+  # ---- ownership_proof_lessor
+  ownership_proof_lessor.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein jagah makaan maalik ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह मकान मालिक की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the landlord owns the place is not needed in your situation."
+  ownership_proof_lessor.iia.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aisa koi ek document upload karein jo saaf dikhaye ki jagah makaan maalik ki hai: property tax ki latest raseed, nagar nigam ki khata copy, ya bijli ka bill, ya inke jaisa koi document jaise paani ka bill. Koi ek document kaafi hona chahiye."
+    hi_deva: "ऐसा कोई एक दस्तावेज़ अपलोड करें जो साफ़ दिखाए कि जगह मकान मालिक की है: प्रॉपर्टी टैक्स की ताज़ा रसीद, नगर निगम की खाता कॉपी, या बिजली का बिल, या इनके जैसा कोई दस्तावेज़ जैसे पानी का बिल। कोई एक दस्तावेज़ काफ़ी होना चाहिए।"
+    en: "Upload one document that clearly shows the landlord owns the place: the latest property tax receipt, the municipal khata copy, or the electricity bill, or a similar document such as a water bill. Any one such document should be sufficient."
+  ownership_proof_lessor.iib.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapke case mein jagah makaan maalik ki hone ka saboot zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में जगह मकान मालिक की होने का सबूत ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "Proof that the landlord owns the place is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  ownership_proof_lessor.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein jagah makaan maalik ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह मकान मालिक की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the landlord owns the place is not needed in your situation."
+  ownership_proof_lessor.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein jagah makaan maalik ki hone ka saboot zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में जगह मकान मालिक की होने का सबूत ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "Proof that the landlord owns the place is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  ownership_proof_lessor.iva.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Jagah ki ownership se juda koi ek document upload karein: property tax ki latest raseed, nagar nigam ki khata copy, ya bijli ka bill."
+    hi_deva: "जगह के मालिकाना हक़ से जुड़ा कोई एक दस्तावेज़ अपलोड करें: प्रॉपर्टी टैक्स की ताज़ा रसीद, नगर निगम की खाता कॉपी, या बिजली का बिल।"
+    en: "Upload one document about the ownership of the place: the latest property tax receipt, the municipal khata copy, or the electricity bill."
+  ownership_proof_lessor.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein jagah makaan maalik ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह मकान मालिक की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the landlord owns the place is not needed in your situation."
+
+  # ---- identity_proof_lessor
+  identity_proof_lessor.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein makaan maalik ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में मकान मालिक का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The landlord's ID proof is not needed in your situation."
+  identity_proof_lessor.iib.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapka rent agreement registered nahi hai, isliye makaan maalik ke ID proof ki copy bhi upload karein."
+    hi_deva: "आपका किरायानामा रजिस्टर्ड नहीं है, इसलिए मकान मालिक के पहचान पत्र की कॉपी भी अपलोड करें।"
+    en: "Your rent agreement is not registered, so also upload a copy of the landlord's ID proof."
+  identity_proof_lessor.iib.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapke case mein makaan maalik ka ID proof zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में मकान मालिक का पहचान पत्र ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "The landlord's ID proof is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  identity_proof_lessor.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein makaan maalik ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में मकान मालिक का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The landlord's ID proof is not needed in your situation."
+  identity_proof_lessor.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein makaan maalik ka ID proof zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में मकान मालिक का पहचान पत्र ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "The landlord's ID proof is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  identity_proof_lessor.iva.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapka rent agreement registered nahi hai, isliye makaan maalik ke ID proof ki copy bhi upload karein."
+    hi_deva: "आपका किरायानामा रजिस्टर्ड नहीं है, इसलिए मकान मालिक के पहचान पत्र की कॉपी भी अपलोड करें।"
+    en: "Your rent agreement is not registered, so also upload a copy of the landlord's ID proof."
+  identity_proof_lessor.iva.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein makaan maalik ka ID proof zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में मकान मालिक का पहचान पत्र ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "The landlord's ID proof is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  identity_proof_lessor.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein makaan maalik ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में मकान मालिक का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The landlord's ID proof is not needed in your situation."
+
+  # ---- utility_document_applicant
+  utility_document_applicant.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein aapke naam ka bijli ya paani ka bill zaroori nahi hai."
+    hi_deva: "आपके मामले में आपके नाम का बिजली या पानी का बिल ज़रूरी नहीं है।"
+    en: "A bill showing the electricity or water connection is in your name is not needed in your situation."
+  utility_document_applicant.iib.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapke case mein aapke naam ka bijli ya paani ka bill zaroori nahi hai."
+    hi_deva: "आपके मामले में आपके नाम का बिजली या पानी का बिल ज़रूरी नहीं है।"
+    en: "A bill showing the electricity or water connection is in your name is not needed in your situation."
+  utility_document_applicant.iib.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Bijli ya paani ka jo connection aapke naam pe hai, uska document upload karein. Rent agreement ke saath yeh valid saboot maana jaana chahiye."
+    hi_deva: "बिजली या पानी का जो कनेक्शन आपके नाम पर है, उसका दस्तावेज़ अपलोड करें। किरायानामे के साथ इसे मान्य सबूत माना जाना चाहिए।"
+    en: "Upload the document showing the electricity or water connection is in your name. With your rent agreement, it should be accepted as valid proof."
+  utility_document_applicant.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein aapke naam ka bijli ya paani ka bill zaroori nahi hai."
+    hi_deva: "आपके मामले में आपके नाम का बिजली या पानी का बिल ज़रूरी नहीं है।"
+    en: "A bill showing the electricity or water connection is in your name is not needed in your situation."
+  utility_document_applicant.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein aapke naam ka bijli ya paani ka bill zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में आपके नाम का बिजली या पानी का बिल ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "A bill showing the electricity or water connection is in your name is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  utility_document_applicant.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein aapke naam ka bijli ya paani ka bill zaroori nahi hai."
+    hi_deva: "आपके मामले में आपके नाम का बिजली या पानी का बिल ज़रूरी नहीं है।"
+    en: "A bill showing the electricity or water connection is in your name is not needed in your situation."
+  utility_document_applicant.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein aapke naam ka bijli ya paani ka bill zaroori nahi hai."
+    hi_deva: "आपके मामले में आपके नाम का बिजली या पानी का बिल ज़रूरी नहीं है।"
+    en: "A bill showing the electricity or water connection is in your name is not needed in your situation."
+
+  # ---- consent_letter
+  consent_letter.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein consent letter (sehmati patra) zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति पत्र ज़रूरी नहीं है।"
+    en: "A consent letter is not needed in your situation."
+  consent_letter.iia.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aapke case mein consent letter (sehmati patra) zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति पत्र ज़रूरी नहीं है।"
+    en: "A consent letter is not needed in your situation."
+  consent_letter.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein consent letter (sehmati patra) zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति पत्र ज़रूरी नहीं है।"
+    en: "A consent letter is not needed in your situation."
+  consent_letter.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein consent letter (sehmati patra) zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति पत्र ज़रूरी नहीं है।"
+    en: "A consent letter is not needed in your situation."
+  consent_letter.iii.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Jagah ke maalik se saade kaagaz par likha consent letter (sehmati patra) upload karein."
+    hi_deva: "जगह के मालिक से सादे कागज़ पर लिखा सहमति पत्र अपलोड करें।"
+    en: "Upload a consent letter on plain paper from the owner of the place."
+  consent_letter.ivb.required:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Sehmati dene waale se saade kaagaz par likha consent letter (sehmati patra) upload karein."
+    hi_deva: "सहमति देने वाले से सादे कागज़ पर लिखा सहमति पत्र अपलोड करें।"
+    en: "Upload a consent letter on plain paper from the person giving consent."
+
+  # ---- identity_proof_consenter
+  identity_proof_consenter.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein sehmati dene waale ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति देने वाले का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The ID proof of a person giving consent is not needed in your situation."
+  identity_proof_consenter.iia.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aapke case mein sehmati dene waale ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति देने वाले का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The ID proof of a person giving consent is not needed in your situation."
+  identity_proof_consenter.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein sehmati dene waale ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति देने वाले का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The ID proof of a person giving consent is not needed in your situation."
+  identity_proof_consenter.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein sehmati dene waale ka ID proof zaroori nahi hai."
+    hi_deva: "आपके मामले में सहमति देने वाले का पहचान पत्र ज़रूरी नहीं है।"
+    en: "The ID proof of a person giving consent is not needed in your situation."
+  identity_proof_consenter.iii.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Sehmati dene waale ke ID proof ki copy upload karein."
+    hi_deva: "सहमति देने वाले के पहचान पत्र की कॉपी अपलोड करें।"
+    en: "Upload a copy of the ID proof of the person giving consent."
+  identity_proof_consenter.ivb.required:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Sehmati dene waale ka ID proof upload karein."
+    hi_deva: "सहमति देने वाले का पहचान पत्र अपलोड करें।"
+    en: "Upload the ID proof of the person giving consent."
+
+  # ---- ownership_proof_consenter
+  ownership_proof_consenter.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein jagah sehmati dene waale ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह सहमति देने वाले की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that a person giving consent owns the place is not needed in your situation."
+  ownership_proof_consenter.iia.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aapke case mein jagah sehmati dene waale ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह सहमति देने वाले की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that a person giving consent owns the place is not needed in your situation."
+  ownership_proof_consenter.v.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein jagah sehmati dene waale ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह सहमति देने वाले की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that a person giving consent owns the place is not needed in your situation."
+  ownership_proof_consenter.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein jagah sehmati dene waale ki hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह सहमति देने वाले की होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that a person giving consent owns the place is not needed in your situation."
+  ownership_proof_consenter.iii.required:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aisa koi ek document upload karein jo saaf dikhaye ki jagah sehmati dene waale ki hai: property tax ki latest raseed, nagar nigam ki khata copy, ya bijli ka bill, ya inke jaisa koi document jaise paani ka bill. Koi ek document kaafi hona chahiye."
+    hi_deva: "ऐसा कोई एक दस्तावेज़ अपलोड करें जो साफ़ दिखाए कि जगह सहमति देने वाले की है: प्रॉपर्टी टैक्स की ताज़ा रसीद, नगर निगम की खाता कॉपी, या बिजली का बिल, या इनके जैसा कोई दस्तावेज़ जैसे पानी का बिल। कोई एक दस्तावेज़ काफ़ी होना चाहिए।"
+    en: "Upload one document that clearly shows the person giving consent owns the place: the latest property tax receipt, the municipal khata copy, or the electricity bill, or a similar document such as a water bill. Any one such document should suffice."
+  ownership_proof_consenter.ivb.required:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aisa koi ek document upload karein jo saaf dikhaye ki jagah sehmati dene waale ki hai. Koi ek document kaafi hona chahiye."
+    hi_deva: "ऐसा कोई एक दस्तावेज़ अपलोड करें जो साफ़ दिखाए कि जगह सहमति देने वाले की है। कोई एक दस्तावेज़ काफ़ी होना चाहिए।"
+    en: "Upload one document that clearly shows the person giving consent owns the place. Any one such document should suffice."
+
+  # ---- affidavit_no_agreement
+  affidavit_no_agreement.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein rent agreement na hone ka affidavit (halafnama) zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा न होने का हलफ़नामा ज़रूरी नहीं है।"
+    en: "An affidavit that there is no rent agreement is not needed in your situation."
+  affidavit_no_agreement.iia.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aapke case mein rent agreement na hone ka affidavit (halafnama) zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा न होने का हलफ़नामा ज़रूरी नहीं है।"
+    en: "An affidavit that there is no rent agreement is not needed in your situation."
+  affidavit_no_agreement.v.required:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Rent agreement nahi hai, iska affidavit (halafnama) upload karein. Yeh minimum value ke non-judicial stamp paper par, First-Class Judicial Magistrate, Executive Magistrate ya Notary Public ke saamne banwana hai."
+    hi_deva: "किरायानामा नहीं है, इसका हलफ़नामा अपलोड करें। यह न्यूनतम मूल्य के नॉन-ज्यूडिशियल स्टाम्प पेपर पर, प्रथम श्रेणी न्यायिक मजिस्ट्रेट, कार्यकारी मजिस्ट्रेट या नोटरी पब्लिक के सामने बनवाना है।"
+    en: "Upload an affidavit saying there is no rent agreement. It is to be made on non-judicial stamp paper of minimum value, in front of a First-Class Judicial Magistrate, an Executive Magistrate or a Notary Public."
+  affidavit_no_agreement.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein rent agreement na hone ka affidavit (halafnama) zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में किरायानामा न होने का हलफ़नामा ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "An affidavit that there is no rent agreement is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  affidavit_no_agreement.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein rent agreement na hone ka affidavit (halafnama) zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा न होने का हलफ़नामा ज़रूरी नहीं है।"
+    en: "An affidavit that there is no rent agreement is not needed in your situation."
+  affidavit_no_agreement.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein rent agreement na hone ka affidavit (halafnama) zaroori nahi hai."
+    hi_deva: "आपके मामले में किरायानामा न होने का हलफ़नामा ज़रूरी नहीं है।"
+    en: "An affidavit that there is no rent agreement is not needed in your situation."
+
+  # ---- possession_proof_applicant
+  possession_proof_applicant.i.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein jagah aapke kabze mein hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपके कब्ज़े में होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the place is in your possession is not needed in your situation."
+  possession_proof_applicant.iia.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    hi: "Aapke case mein jagah aapke kabze mein hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपके कब्ज़े में होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the place is in your possession is not needed in your situation."
+  possession_proof_applicant.v.required:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Saath mein koi document upload karein jisse pata chale ki jagah aapke kabze mein hai, jaise aapke naam ka bijli ka bill. Affidavit aur yeh document kaafi hone chahiye."
+    hi_deva: "साथ में कोई दस्तावेज़ अपलोड करें जिससे पता चले कि जगह आपके कब्ज़े में है, जैसे आपके नाम का बिजली का बिल। हलफ़नामा और यह दस्तावेज़ काफ़ी होने चाहिए।"
+    en: "With it, upload a document showing the place is in your possession, such as an electricity bill in your name. The affidavit and this document should suffice."
+  possession_proof_applicant.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein jagah aapke kabze mein hone ka saboot zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में जगह आपके कब्ज़े में होने का सबूत ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "Proof that the place is in your possession is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  possession_proof_applicant.iva.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein jagah aapke kabze mein hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपके कब्ज़े में होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the place is in your possession is not needed in your situation."
+  possession_proof_applicant.ivb.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein jagah aapke kabze mein hone ka saboot zaroori nahi hai."
+    hi_deva: "आपके मामले में जगह आपके कब्ज़े में होने का सबूत ज़रूरी नहीं है।"
+    en: "Proof that the place is in your possession is not needed in your situation."
+
+  # ---- sez_government_documents
+  sez_government_documents.vi.required:
+    cite: "CBIC Instruction 03/2025, para 6A(vi)"
+    hi: "Aapki jagah SEZ mein hai ya aap SEZ developer hain, isliye Bharat Sarkar ke jaari kiye zaroori documents/certificates bhi upload karein."
+    hi_deva: "आपकी जगह SEZ में है या आप SEZ डेवलपर हैं, इसलिए भारत सरकार के जारी किए ज़रूरी दस्तावेज़/सर्टिफ़िकेट भी अपलोड करें।"
+    en: "Your place is in an SEZ, or you are an SEZ developer, so also upload the necessary documents or certificates issued by the Government of India."
+  sez_government_documents.vi.not_on_this_pathway:
+    cite: "CBIC Instruction 03/2025, para 6A(vi)"
+    hi: "Aapke case mein SEZ ke liye Bharat Sarkar ke documents zaroori nahi hain."
+    hi_deva: "आपके मामले में SEZ के लिए भारत सरकार के दस्तावेज़ ज़रूरी नहीं हैं।"
+    en: "SEZ documents from the Government of India are not needed in your situation."
+
+  # ---- original_physical_copies
+  original_physical_copies.i.query_should_not_be_raised:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein documents ki asli kaagazi copy zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko iske liye query nahi uthaani chahiye."
+    hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को इसके लिए क्वेरी नहीं उठानी चाहिए।"
+    en: "Original paper copies of the documents are not needed in your situation, and CBIC's instruction says officers should not raise a query asking for them."
+  original_physical_copies.i.not_stated_in_source:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein documents ki asli kaagazi copy maangi ja sakti hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
+    hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी माँगी जा सकती है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
+    en: "CBIC's instruction does not settle whether original paper copies can be asked for in your situation. Please confirm with a CA."
+
+  # ---- registered_rent_agreement_demand
+  registered_rent_agreement_demand.i.not_stated_in_source:
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    hi: "Aapke case mein registered rent agreement maanga ja sakta hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा माँगा जा सकता है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
+    en: "CBIC's instruction does not settle whether a registered rent agreement can be asked for in your situation. Please confirm with a CA."
+  registered_rent_agreement_demand.iib.unregistered_agreement_sufficient:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapke case mein registered rent agreement zaroori nahi hai. Agreement registered na ho, to agreement, ownership ka ek document aur makaan maalik ka ID proof kaafi hona chahiye."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा ज़रूरी नहीं है। किरायानामा रजिस्टर्ड न हो, तो किरायानामा, मालिकाना हक़ का एक दस्तावेज़ और मकान मालिक का पहचान पत्र काफ़ी होना चाहिए।"
+    en: "A registered rent agreement is not needed in your situation. If the agreement is not registered, the agreement with one ownership document and the landlord's ID proof should be sufficient."
+  registered_rent_agreement_demand.iib.agreement_registered:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapka rent agreement pehle se registered hai, isliye yeh alag se zaroori nahi hai. Agreement aur ownership ka ek document kaafi hona chahiye."
+    hi_deva: "आपका किरायानामा पहले से रजिस्टर्ड है, इसलिए यह अलग से ज़रूरी नहीं है। किरायानामा और मालिकाना हक़ का एक दस्तावेज़ काफ़ी होना चाहिए।"
+    en: "Your rent agreement is already registered, so this is not needed separately. The agreement with one ownership document should suffice."
+  registered_rent_agreement_demand.iib.rent_agreement_accepted_with_utility:
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    hi: "Aapke case mein registered rent agreement zaroori nahi hai. Bijli ya paani ka connection aapke naam pe hai, isliye uska document aur rent agreement valid saboot maana jaana chahiye."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा ज़रूरी नहीं है। बिजली या पानी का कनेक्शन आपके नाम पर है, इसलिए उसका दस्तावेज़ और किरायानामा मान्य सबूत माना जाना चाहिए।"
+    en: "A registered rent agreement is not needed in your situation. The electricity or water connection is in your name, so that document with your rent agreement should be accepted as valid proof."
+  registered_rent_agreement_demand.v.not_stated_in_source:
+    cite: "CBIC Instruction 03/2025, para 6A(v)"
+    hi: "Aapke case mein registered rent agreement maanga ja sakta hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा माँगा जा सकता है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
+    en: "CBIC's instruction does not settle whether a registered rent agreement can be asked for in your situation. Please confirm with a CA."
+  registered_rent_agreement_demand.iii.should_not_be_sought:
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
+    hi: "Aapke case mein registered rent agreement zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    en: "A registered rent agreement is not needed in your situation, and CBIC's instruction says officers should not ask for it."
+  registered_rent_agreement_demand.iva.unregistered_agreement_sufficient:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapke case mein registered rent agreement zaroori nahi hai. Agreement registered na ho, to agreement, ownership ka ek document aur makaan maalik ka ID proof kaafi hona chahiye."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा ज़रूरी नहीं है। किरायानामा रजिस्टर्ड न हो, तो किरायानामा, मालिकाना हक़ का एक दस्तावेज़ और मकान मालिक का पहचान पत्र काफ़ी होना चाहिए।"
+    en: "A registered rent agreement is not needed in your situation. If the agreement is not registered, the agreement with one ownership document and the landlord's ID proof should be sufficient."
+  registered_rent_agreement_demand.iva.agreement_registered:
+    cite: "CBIC Instruction 03/2025, para 6A(iva)"
+    hi: "Aapka rent agreement pehle se registered hai, isliye yeh alag se zaroori nahi hai. Agreement aur ownership ka ek document kaafi hona chahiye."
+    hi_deva: "आपका किरायानामा पहले से रजिस्टर्ड है, इसलिए यह अलग से ज़रूरी नहीं है। किरायानामा और मालिकाना हक़ का एक दस्तावेज़ काफ़ी होना चाहिए।"
+    en: "Your rent agreement is already registered, so this is not needed separately. The agreement with one ownership document should suffice."
+  registered_rent_agreement_demand.ivb.consent_route_no_agreement:
+    cite: "CBIC Instruction 03/2025, para 6A(ivb)"
+    hi: "Aapke case mein registered rent agreement zaroori nahi hai. Rent agreement na ho, to consent letter, sehmati dene waale ka ID proof aur jagah unki hone ka ek document upload kiya ja sakta hai."
+    hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा ज़रूरी नहीं है। किरायानामा न हो, तो सहमति पत्र, सहमति देने वाले का पहचान पत्र और जगह उनकी होने का एक दस्तावेज़ अपलोड किया जा सकता है।"
+    en: "A registered rent agreement is not needed in your situation. Without a rent agreement, you may upload a consent letter, the ID proof of the person giving consent and one document showing they own the place."

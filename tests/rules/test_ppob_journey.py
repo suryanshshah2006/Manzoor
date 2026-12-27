@@ -189,7 +189,7 @@ def test_ramesh_spouse_premises_not_in_sez(ppob) -> None:
     assert rows["rent_or_lease_agreement"].status is Status.INAPPLICABLE
     demand = rows["registered_rent_agreement_demand"]
     assert demand.status is Status.INAPPLICABLE
-    assert demand.explanation_key == "registered_rent_agreement_demand.should_not_be_sought"
+    assert demand.explanation_key == "registered_rent_agreement_demand.iii.should_not_be_sought"
     assert rows["sez_government_documents"].status is Status.INAPPLICABLE
 
 
@@ -272,14 +272,15 @@ def test_changed_cells_use_plain_inapplicable_keys(ppob) -> None:
     }  # fmt: skip
     demand = rows["registered_rent_agreement_demand"]
     assert (demand.status, demand.source.clause) == (Status.INAPPLICABLE, "Para 6A(ivb)")
-    assert demand.explanation_key == "registered_rent_agreement_demand.consent_route_no_agreement"
+    expected_key = "registered_rent_agreement_demand.ivb.consent_route_no_agreement"
+    assert demand.explanation_key == expected_key
     rows = {
         r.requirement_id: r
         for r in evaluate({"premises_type": OWNED, "in_sez": False}, ppob).requirements
     }
     copies = rows["original_physical_copies"]
     assert (copies.status, copies.source.clause) == (Status.INAPPLICABLE, "Para 6A(i)")
-    assert copies.explanation_key == "original_physical_copies.query_should_not_be_raised"
+    assert copies.explanation_key == "original_physical_copies.i.query_should_not_be_raised"
 
 
 # "should be sought", "should not be sought", "should be requested", "no <words> should be sought"

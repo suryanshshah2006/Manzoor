@@ -121,3 +121,53 @@ RULES_SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+_TEXT_FIELDS = {"hi": _TEXT, "hi_deva": _TEXT, "en": _TEXT}
+_LANGS = ["hi", "hi_deva", "en"]
+_STR_KEYS = {"type": "string"}
+
+MESSAGES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["questions", "explanations"],
+    "properties": {
+        "questions": {
+            "type": "object",
+            "propertyNames": _STR_KEYS,
+            "additionalProperties": {"$ref": "#/$defs/question"},
+        },
+        "explanations": {
+            "type": "object",
+            "propertyNames": _STR_KEYS,
+            "additionalProperties": {"$ref": "#/$defs/explanation"},
+        },
+    },
+    "$defs": {
+        "text": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": _LANGS,
+            "properties": _TEXT_FIELDS,
+        },
+        "question": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": _LANGS,
+            "properties": {
+                **_TEXT_FIELDS,
+                "answers": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": _STR_KEYS,
+                    "additionalProperties": {"$ref": "#/$defs/text"},
+                },
+            },
+        },
+        "explanation": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["cite", *_LANGS],
+            "properties": {"cite": _TEXT, **_TEXT_FIELDS},
+        },
+    },
+}

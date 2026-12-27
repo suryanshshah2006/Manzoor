@@ -37,7 +37,7 @@ class _StrictLoader(yaml.SafeLoader):
                 None,
                 None,
                 "anchors and aliases (&name / *name) are not allowed; "
-                "write every value out in full (each rule states its own source)",
+                "write every value out in full",
                 event.start_mark,
             )
         return super().compose_node(parent, index)

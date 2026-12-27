@@ -235,3 +235,6 @@ decided to register. If asked "do I have to register?", the engine answers UNRES
       sought" is applied to every document outside the consent set, except SEZ documents (6A(vi)).
 - [ ] Unlisted documents on any pathway: para 8(vi) requires Deputy/Assistant Commissioner approval.
       This is handled by the notice agent, not the PPOB table.
+- [ ] Note for Step 9b (notice extraction): FORM GST REG-01 prescribes the applicant's own
+      photograph (para 8(i)), so 'upload your photograph' is NOT unlisted; only photographs beyond
+      that (e.g. owner in front of the property, named in 6A(iia)) are.

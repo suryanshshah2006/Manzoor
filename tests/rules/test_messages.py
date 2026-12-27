@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rules_helpers import write_journey
+from rules_helpers import notice_section, write_journey
 
 from manzoor_rules import (
     JOURNEYS_DIR,
@@ -76,6 +76,59 @@ def test_no_system_text_claims_answers_are_saved(ppob) -> None:
 @pytest.mark.parametrize("text", ["Answers are saved", "jawaab SAVE hain", "जवाब सेव हैं"])
 def test_save_wording_pattern_catches_each_script(text: str) -> None:
     assert SAVE_WORDING.search(text)
+
+
+CITE = "CBIC Instruction 03/2025, para "
+NOTICE_CITES = {
+    "allowed_ground_a": CITE + "8(v)(a)",
+    "allowed_ground_b": CITE + "8(v)(b)",
+    "allowed_ground_c": CITE + "8(v)(c)",
+    "allowed_ground_d": CITE + "8(v)(d)",
+    "listed_document": None,  # the requirement's own clause, from the Decision
+    "should_not_be_sought": None,
+    "query_should_not_be_raised": None,
+    "not_on_their_path": None,
+    "unlisted_document": CITE + "8(vi)",
+    "needs_ca": None,
+    "reply_in_reg04": CITE + "8(vii)",
+    "no_reply_may_reject": CITE + "8(viii)",
+}
+
+
+def test_notice_texts_cite_the_paragraph_they_paraphrase(ppob) -> None:
+    _, messages = ppob
+    entries = {**messages.notice.verdicts, **messages.notice.fixed}
+    assert {key: entry.cite for key, entry in entries.items()} == NOTICE_CITES
+
+
+def test_every_requirement_has_a_plain_name_in_all_three_forms(ppob) -> None:
+    journey, messages = ppob
+    assert set(messages.notice.documents) == {rule.requirement_id for rule in journey.rules}
+    for name, text in messages.notice.documents.items():
+        assert all(getattr(text, lang).strip() for lang in LANGS), name
+
+
+def test_unlisted_text_says_permission_and_never_approval(ppob) -> None:
+    _, messages = ppob
+    text = messages.notice.verdicts["unlisted_document"].text
+    assert "permission" in text.en and "anumati" in text.hi and "अनुमति" in text.hi_deva
+    assert "Deputy/Assistant Commissioner" in text.en
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["This is illegal", "WRONG demand", "a violation", "yeh galat hai", "galaat", "avaidh maang",
+     "kanoon ke khilaaf", "ghair-kanooni", "यह ग़लत है", "गलत", "अवैध", "उल्लंघन",
+     "कानून के खिलाफ", "ग़ैरक़ानूनी"],
+)  # fmt: skip
+def test_notice_banned_wording_is_found_only_with_the_notice_flag(text: str) -> None:
+    assert find_banned_wording(text, notice=True)
+    assert not find_banned_wording(text)
+
+
+@pytest.mark.parametrize("text", ["not legible", "illegible copy", "Galatta", "kanoon ki kitaab"])
+def test_notice_wording_allowed(text: str) -> None:
+    assert not find_banned_wording(text, notice=True)
 
 
 def test_every_explanation_key_has_text_and_no_orphans(ppob) -> None:
@@ -219,6 +272,7 @@ def _base_messages() -> dict:
             "colour": {**TEXT, "answers": {"red": TEXT, "green": TEXT}},
         },
         "explanations": {"r1.why": {"cite": "TOY, TOY - not real law", **TEXT}},
+        "notice": notice_section(["req1"]),
     }
 
 
@@ -299,6 +353,64 @@ REFUSALS = [
     ("banned in system text",
      _mutated(lambda d: d["system"]["escalation"].update(hi="Jawaab pakka karne ke liye CA")),
      "system.escalation.hi: banned wording 'pakka'"),
+    # ---- notice section
+    ("no notice section", _mutated(lambda d: d.pop("notice")), "'notice' is a required property"),
+    ("missing verdict text", _mutated(lambda d: d["notice"]["verdicts"].pop("needs_ca")),
+     "'needs_ca' is a required property"),
+    ("unknown verdict text",
+     _mutated(lambda d: d["notice"]["verdicts"].update(maybe=dict(TEXT))),
+     "Additional properties are not allowed ('maybe' was unexpected)"),
+    ("missing fixed line", _mutated(lambda d: d["notice"]["fixed"].pop("reply_in_reg04")),
+     "'reply_in_reg04' is a required property"),
+    ("cite missing where required",
+     _mutated(lambda d: d["notice"]["verdicts"]["unlisted_document"].pop("cite")),
+     "'cite' is a required property"),
+    ("cite where the requirement's clause is used",
+     _mutated(lambda d: d["notice"]["verdicts"]["listed_document"].update(cite="TOY, 6A")),
+     "Additional properties are not allowed ('cite' was unexpected)"),
+    ("no plain name for a requirement", _mutated(lambda d: d["notice"]["documents"].clear()),
+     "notice.documents: no plain name for requirement 'req1'"),
+    ("plain name for an unknown requirement",
+     _mutated(lambda d: d["notice"]["documents"].update(ghost=dict(TEXT))),
+     "notice.documents: 'ghost' is not a requirement of this journey"),
+    ("unknown placeholder",
+     _mutated(lambda d: d["notice"]["verdicts"]["needs_ca"].update(en="{quote} {officer}")),
+     "notice.verdicts.needs_ca.en: placeholder {officer} is not allowed here (allowed: {quote})"),
+    ("document placeholder where no requirement is known",
+     _mutated(lambda d: d["notice"]["verdicts"]["allowed_ground_a"].update(
+         hi="{quote} {document}", hi_deva="{quote} {document}", en="{quote} {document}")),
+     "notice.verdicts.allowed_ground_a.hi: placeholder {document} is not allowed here"),
+    ("placeholder in a fixed line",
+     _mutated(lambda d: d["notice"]["fixed"]["reply_in_reg04"].update(en="by {date}")),
+     "notice.fixed.reply_in_reg04.en: placeholder {date} is not allowed here (allowed: none)"),
+    ("placeholder in a plain name",
+     _mutated(lambda d: d["notice"]["documents"]["req1"].update(hi="{quote}")),
+     "notice.documents.req1.hi: placeholder {quote} is not allowed here (allowed: none)"),
+    ("languages use different placeholders",
+     _mutated(lambda d: d["notice"]["verdicts"]["listed_document"].update(en="{quote}")),
+     "notice.verdicts.listed_document: the three languages use different placeholders"),
+    ("format spec", _mutated(lambda d: d["notice"]["verdicts"]["needs_ca"].update(en="{quote:>9}")),
+     "notice.verdicts.needs_ca.en: only plain {name} placeholders are allowed, not {quote}"),
+    ("positional placeholder",
+     _mutated(lambda d: d["notice"]["verdicts"]["needs_ca"].update(hi="{quote} {}")),
+     "notice.verdicts.needs_ca.hi: only plain {name} placeholders are allowed, not {}"),
+    ("stray brace",
+     _mutated(lambda d: d["notice"]["verdicts"]["needs_ca"].update(hi_deva="{quote")),
+     "notice.verdicts.needs_ca.hi_deva: "),
+    ("banned 'approval' in notice",
+     _mutated(lambda d: d["notice"]["verdicts"]["unlisted_document"].update(
+         en="{quote} needs approval")),
+     "notice.verdicts.unlisted_document.en: banned wording 'approv'"),
+    ("notice-only banned word, Hinglish",
+     _mutated(lambda d: d["notice"]["verdicts"]["needs_ca"].update(hi="{quote} yeh galat hai")),
+     "notice.verdicts.needs_ca.hi: banned wording 'galat'"),
+    ("notice-only banned word, Devanagari",
+     _mutated(lambda d: d["notice"]["fixed"]["no_reply_may_reject"].update(
+         hi_deva="यह क़ानून के ख़िलाफ़ है")),
+     "notice.fixed.no_reply_may_reject.hi_deva: banned wording"),
+    ("notice-only banned word in a plain name",
+     _mutated(lambda d: d["notice"]["documents"]["req1"].update(en="illegal demand")),
+     "notice.documents.req1.en: banned wording 'illegal'"),
 ]  # fmt: skip
 
 

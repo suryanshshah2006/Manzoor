@@ -470,3 +470,124 @@ explanations:
     hi: "Aapke case mein registered rent agreement zaroori nahi hai. Rent agreement na ho, to consent letter, sehmati dene waale ka ID proof aur jagah unki hone ka ek document upload kiya ja sakta hai."
     hi_deva: "आपके मामले में रजिस्टर्ड किरायानामा ज़रूरी नहीं है। किरायानामा न हो, तो सहमति पत्र, सहमति देने वाले का पहचान पत्र और जगह उनकी होने का एक दस्तावेज़ अपलोड किया जा सकता है।"
     en: "A registered rent agreement is not needed in your situation. Without a rent agreement, you may upload a consent letter, the ID proof of the person giving consent and one document showing they own the place."
+
+# notice: texts of the deterministic REG-03 notice checker (manzoor_agents.notice).
+# Placeholders: {document} = the requirement's plain name below, {quote} = the officer's exact
+# words. Only what the cited paragraph says; never accuse the officer. Para 8(vi) says
+# "approval" of the Deputy/Assistant Commissioner; we write "permission" (approval is banned).
+# listed_document, should_not_be_sought, query_should_not_be_raised, not_on_their_path and
+# needs_ca carry no cite of their own: their cite is the requirement's own clause, taken from
+# the Decision. Only unlisted_document cites 8(vi).
+notice:
+  documents:
+    ownership_proof_applicant:
+      hi: "jagah aapki apni hone ka saboot"
+      hi_deva: "जगह आपकी अपनी होने का सबूत"
+      en: "proof that you own the place"
+    rent_or_lease_agreement:
+      hi: "rent agreement"
+      hi_deva: "किरायानामा (रेंट एग्रीमेंट)"
+      en: "a rent or lease agreement"
+    ownership_proof_lessor:
+      hi: "jagah makaan maalik ki hone ka saboot"
+      hi_deva: "जगह मकान मालिक की होने का सबूत"
+      en: "proof that the landlord owns the place"
+    identity_proof_lessor:
+      hi: "makaan maalik ka ID proof"
+      hi_deva: "मकान मालिक का पहचान पत्र"
+      en: "the landlord's ID proof"
+    utility_document_applicant:
+      hi: "aapke naam ka bijli ya paani ka bill"
+      hi_deva: "आपके नाम का बिजली या पानी का बिल"
+      en: "an electricity or water bill in your name"
+    consent_letter:
+      hi: "jagah ke maalik ka consent letter (sehmati patra)"
+      hi_deva: "जगह के मालिक का सहमति पत्र"
+      en: "a consent letter from the owner of the place"
+    identity_proof_consenter:
+      hi: "sehmati dene waale ka ID proof"
+      hi_deva: "सहमति देने वाले का पहचान पत्र"
+      en: "the ID proof of the person giving consent"
+    ownership_proof_consenter:
+      hi: "jagah sehmati dene waale ki hone ka saboot"
+      hi_deva: "जगह सहमति देने वाले की होने का सबूत"
+      en: "proof that the person giving consent owns the place"
+    affidavit_no_agreement:
+      hi: "rent agreement na hone ka affidavit (halafnama)"
+      hi_deva: "किरायानामा न होने का हलफ़नामा"
+      en: "an affidavit that there is no rent agreement"
+    possession_proof_applicant:
+      hi: "jagah aapke kabze mein hone ka saboot"
+      hi_deva: "जगह आपके कब्ज़े में होने का सबूत"
+      en: "proof that the place is in your possession"
+    sez_government_documents:
+      hi: "Bharat Sarkar ke jaari kiye SEZ documents/certificates"
+      hi_deva: "भारत सरकार के जारी किए SEZ दस्तावेज़/सर्टिफ़िकेट"
+      en: "SEZ documents or certificates issued by the Government of India"
+    original_physical_copies:
+      hi: "documents ki asli kaagazi copy"
+      hi_deva: "दस्तावेज़ों की असली कागज़ी कॉपी"
+      en: "original paper copies of the documents"
+    registered_rent_agreement_demand:
+      hi: "registered rent agreement"
+      hi_deva: "रजिस्टर्ड किरायानामा"
+      en: "a registered rent agreement"
+
+  verdicts:
+    allowed_ground_a:
+      cite: "CBIC Instruction 03/2025, para 8(v)(a)"
+      hi: "Officer ne likha hai:\n“{quote}”\nCBIC ke nirdesh ke mutabik, agar koi document adhoora hai ya padhne mein saaf nahi hai, to officer uski poori ya saaf copy maang sakte hain. Kripya poori aur saaf copy dein."
+      hi_deva: "अधिकारी ने लिखा है:\n“{quote}”\nCBIC के निर्देश के मुताबिक़, अगर कोई दस्तावेज़ अधूरा है या पढ़ने में साफ़ नहीं है, तो अधिकारी उसकी पूरी या साफ़ कॉपी माँग सकते हैं। कृपया पूरी और साफ़ कॉपी दें।"
+      en: "The officer wrote:\n“{quote}”\nCBIC's instruction allows the officer to ask for a complete or legible copy when a document is incomplete or not legible. Please provide a complete, clear copy."
+    allowed_ground_b:
+      cite: "CBIC Instruction 03/2025, para 8(v)(b)"
+      hi: "Officer ne likha hai:\n“{quote}”\nCBIC ke nirdesh ke mutabik, agar kaam ki jagah ka pata upload kiye gaye document se mel nahi khaata, ya woh document pate ka maanya saboot nahi lagta, to officer pata confirm karne ke liye nirdesh ke para 6 mein bataaye gaye aur documents maang sakte hain. Kripya aisa document dein jo pata confirm kare."
+      hi_deva: "अधिकारी ने लिखा है:\n“{quote}”\nCBIC के निर्देश के मुताबिक़, अगर काम की जगह का पता अपलोड किए गए दस्तावेज़ से मेल नहीं खाता, या वह दस्तावेज़ पते का मान्य सबूत नहीं लगता, तो अधिकारी पते की पुष्टि के लिए निर्देश के पैरा 6 में बताए गए और दस्तावेज़ माँग सकते हैं। कृपया ऐसा दस्तावेज़ दें जो पते की पुष्टि करे।"
+      en: "The officer wrote:\n“{quote}”\nCBIC's instruction allows the officer to ask for additional documents, as mentioned in para 6 of the instruction, to confirm the address when the address of the place of business does not match the uploaded document, or the document does not appear to be a valid proof of the address. Please provide a document that confirms the address."
+    allowed_ground_c:
+      cite: "CBIC Instruction 03/2025, para 8(v)(c)"
+      hi: "Officer ne likha hai:\n“{quote}”\nCBIC ke nirdesh ke mutabik, agar kaam ki jagah ka pata adhoora ya aspasht hai, to officer poora aur saaf pata, uske document ke saboot ke saath, maang sakte hain. Kripya poora pata aur uska document dein."
+      hi_deva: "अधिकारी ने लिखा है:\n“{quote}”\nCBIC के निर्देश के मुताबिक़, अगर काम की जगह का पता अधूरा या अस्पष्ट है, तो अधिकारी पूरा और साफ़ पता, उसके दस्तावेज़ी सबूत के साथ, माँग सकते हैं। कृपया पूरा पता और उसका दस्तावेज़ दें।"
+      en: "The officer wrote:\n“{quote}”\nCBIC's instruction allows the officer to ask for complete and unambiguous address details, with the documentary proof, when the address of the place of business is incomplete or vague. Please provide the complete address with its document."
+    allowed_ground_d:
+      cite: "CBIC Instruction 03/2025, para 8(v)(d)"
+      hi: "Officer ne likha hai:\n“{quote}”\nCBIC ke nirdesh ke mutabik, agar aapke PAN se jude kisi GSTIN ko cancel ya suspend paaya gaya hai, to officer zaroorat ho to iski safaai ya kaaran maang sakte hain. Kripya safaai ya kaaran dein."
+      hi_deva: "अधिकारी ने लिखा है:\n“{quote}”\nCBIC के निर्देश के मुताबिक़, अगर आपके PAN से जुड़ा कोई GSTIN रद्द या निलंबित पाया गया है, तो अधिकारी ज़रूरत हो तो इसका स्पष्टीकरण या कारण माँग सकते हैं। कृपया स्पष्टीकरण या कारण दें।"
+      en: "The officer wrote:\n“{quote}”\nCBIC's instruction allows the officer, if required, to ask for a clarification or the reasons when a GSTIN linked to your PAN is found cancelled or suspended. Please provide the clarification or reasons."
+    listed_document:
+      hi: "Officer ne maanga hai:\n“{quote}”\nCBIC ke nirdesh mein aapke case ke liye yeh document list mein hai: {document}. Kripya yeh dein."
+      hi_deva: "अधिकारी ने माँगा है:\n“{quote}”\nCBIC के निर्देश में आपके मामले के लिए यह दस्तावेज़ सूची में है: {document}। कृपया यह दें।"
+      en: "The officer asked for:\n“{quote}”\nCBIC's instruction lists {document} for your situation. Please provide it."
+    should_not_be_sought:
+      hi: "Officer ne maanga hai:\n“{quote}”\nCBIC ke nirdesh ke mutabik aapke case mein yeh nahi maanga jaana chahiye: {document}. Aap apne jawaab mein is para ka zikr vinamrata se kar sakte hain."
+      hi_deva: "अधिकारी ने माँगा है:\n“{quote}”\nCBIC के निर्देश के मुताबिक़ आपके मामले में यह नहीं माँगा जाना चाहिए: {document}। आप अपने जवाब में इस पैरा का ज़िक्र विनम्रता से कर सकते हैं।"
+      en: "The officer asked for:\n“{quote}”\nCBIC's instruction says that in your situation this should not be asked for: {document}. You can politely mention this paragraph in your reply."
+    query_should_not_be_raised:
+      hi: "Officer ne maanga hai:\n“{quote}”\nCBIC ke nirdesh ke mutabik aapke case mein officer ko iske liye query nahi uthaani chahiye: {document}. Aap apne jawaab mein is para ka zikr vinamrata se kar sakte hain."
+      hi_deva: "अधिकारी ने माँगा है:\n“{quote}”\nCBIC के निर्देश के मुताबिक़ आपके मामले में अधिकारी को इसके लिए क्वेरी नहीं उठानी चाहिए: {document}। आप अपने जवाब में इस पैरा का ज़िक्र विनम्रता से कर सकते हैं।"
+      en: "The officer asked for:\n“{quote}”\nCBIC's instruction says that in your situation the officer should not raise a query seeking {document}. You can politely mention this paragraph in your reply."
+    not_on_their_path:
+      hi: "Officer ne maanga hai:\n“{quote}”\nCBIC ka nirdesh yeh document doosri sthitiyon ke liye bataata hai, aapke case ke liye nahi: {document}. Jawaab dene se pehle kisi CA se iski pushti karwa lein."
+      hi_deva: "अधिकारी ने माँगा है:\n“{quote}”\nCBIC का निर्देश यह दस्तावेज़ दूसरी स्थितियों के लिए बताता है, आपके मामले के लिए नहीं: {document}। जवाब देने से पहले किसी CA से इसकी पुष्टि करवा लें।"
+      en: "The officer asked for:\n“{quote}”\nCBIC's instruction lists {document} for other situations, not for yours. Please have a CA confirm this before you reply."
+    unlisted_document:
+      cite: "CBIC Instruction 03/2025, para 8(vi)"
+      hi: "Officer ne maanga hai:\n“{quote}”\nYeh CBIC ke nirdesh mein list kiye gaye documents mein nahi hai. Nirdesh ka para 8(vi) kehta hai ki list ke alaava koi document sambandhit Deputy/Assistant Commissioner ki anumati ke baad hi maanga ja sakta hai. Is baare mein vinamrata se poochhne mein CA aapki madad kar sakte hain."
+      hi_deva: "अधिकारी ने माँगा है:\n“{quote}”\nयह CBIC के निर्देश में सूचीबद्ध दस्तावेज़ों में नहीं है। निर्देश का पैरा 8(vi) कहता है कि सूची के अलावा कोई दस्तावेज़ संबंधित डिप्टी/असिस्टेंट कमिश्नर की अनुमति के बाद ही माँगा जा सकता है। इस बारे में विनम्रता से पूछने में CA आपकी मदद कर सकते हैं।"
+      en: "The officer asked for:\n“{quote}”\nThis is not one of the documents listed in CBIC's instruction. Para 8(vi) of the instruction says that a document apart from the listed documents may be sought only after the permission of the concerned Deputy/Assistant Commissioner. A CA can help you ask about this politely."
+    needs_ca:
+      hi: "Officer ne likha hai:\n“{quote}”\nHum is maang ko CBIC ke nirdesh se yakeen ke saath nahi jod paaye. Jawaab dene se pehle kisi CA se baat karein."
+      hi_deva: "अधिकारी ने लिखा है:\n“{quote}”\nहम इस माँग को CBIC के निर्देश से यक़ीन के साथ नहीं जोड़ पाए। जवाब देने से पहले किसी CA से बात करें।"
+      en: "The officer wrote:\n“{quote}”\nWe could not match this request to CBIC's instruction with certainty. Please talk to a CA before you reply."
+
+  fixed:
+    reply_in_reg04:
+      cite: "CBIC Instruction 03/2025, para 8(vii)"
+      hi: "Notice milne ki tareekh se 7 working days ke andar FORM GST REG-04 mein jawaab dena hai."
+      hi_deva: "नोटिस मिलने की तारीख़ से 7 कार्य दिवस के अंदर FORM GST REG-04 में जवाब देना है।"
+      en: "Reply in FORM GST REG-04 within 7 working days from the date you received the notice."
+    no_reply_may_reject:
+      cite: "CBIC Instruction 03/2025, para 8(viii)"
+      hi: "Agar notice jaari hone ki tareekh se 7 working days ke andar jawaab nahi diya gaya, to officer likhit kaaran darj karke application reject kar sakte hain."
+      hi_deva: "अगर नोटिस जारी होने की तारीख़ से 7 कार्य दिवस के अंदर जवाब नहीं दिया गया, तो अधिकारी लिखित कारण दर्ज करके आवेदन अस्वीकार कर सकते हैं।"
+      en: "If no reply is given within 7 working days from the date the notice was issued, the officer may, for reasons recorded in writing, reject the application."

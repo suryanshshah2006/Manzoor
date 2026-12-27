@@ -51,6 +51,7 @@ known-first-party = ["manzoor_rules", "manzoor_speech", "manzoor_agents", "manzo
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests/rules"]  # rules_helpers, shared by tests/rules and tests/agents
 addopts = "-ra"
 
 [tool.coverage.run]

@@ -1,9 +1,11 @@
 """Intake agent v0 with FakeProvider only."""
 
+import json
 import re
 from pathlib import Path
 
 import pytest
+from rules_helpers import notice_section
 
 from manzoor_agents import (
     ESCALATION_REASON,
@@ -390,7 +392,9 @@ rules:
       then: {{status: CONFIRMED, explanation_key: r3.why}}, source: {SOURCE}}}
 """
 TEXT = '{hi: "x", hi_deva: "x", en: "x"}'
+_NOTICE = json.dumps(notice_section(["q", "z"]))  # JSON is valid YAML
 MESSAGES_YAML = f"""
+notice: {_NOTICE}
 system: {{reask: {TEXT}, escalation: {TEXT}, service_unavailable: {TEXT}}}
 questions:
   a: {{hi: "A hi?", hi_deva: "A deva?", en: "A en?", answers: {{"true": {TEXT}, "false": {TEXT}}}}}

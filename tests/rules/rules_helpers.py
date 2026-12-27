@@ -67,6 +67,27 @@ def _dump(doc: Any, key: str) -> str:
     return yaml.safe_dump(doc, sort_keys=False)
 
 
+def notice_section(requirements: list[str]) -> dict[str, Any]:
+    """A valid messages.yaml `notice` section for these requirement ids (fresh dicts)."""
+    from manzoor_rules import NOTICE_FIXED, NOTICE_VERDICTS
+
+    def text(body: str) -> dict[str, str]:
+        return {"hi": body, "hi_deva": body, "en": body}
+
+    def entry(key: str, spec: Any) -> dict[str, str]:
+        body = f"{key} " + " ".join(f"{{{name}}}" for name in sorted(spec.placeholders))
+        out = text(body.strip())
+        if spec.has_cite:
+            out = {"cite": f"TOY, {key}", **out}
+        return out
+
+    return {
+        "documents": {name: text(f"{name} name") for name in requirements},
+        "verdicts": {key: entry(key, spec) for key, spec in NOTICE_VERDICTS.items()},
+        "fixed": {key: entry(key, spec) for key, spec in NOTICE_FIXED.items()},
+    }
+
+
 def write_journey(folder: Path, facts: Any = None, rules: Any = None) -> Path:
     """Write facts.yaml / rules.yaml. A list is wrapped; a str is written as raw YAML text."""
     folder.mkdir(parents=True, exist_ok=True)

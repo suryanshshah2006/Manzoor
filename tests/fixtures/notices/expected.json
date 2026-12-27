@@ -1,0 +1,70 @@
+{
+  "_note": "SYNTHETIC - written for testing, not real notices. Facts give the engine's Decision; each demand's quote is copied exactly from its notice file.",
+  "cases": [
+    {
+      "notice": "01_ramesh_rent_agreement.txt",
+      "facts": {"premises_type": "owned_by_spouse_or_relative_or_other", "in_sez": false},
+      "demands": [
+        {
+          "quote": "Please upload a copy of the rent agreement for the principal place of business.",
+          "kind": "document",
+          "requirement": "rent_or_lease_agreement",
+          "verdict": "SHOULD_NOT_BE_SOUGHT",
+          "cites": ["CBIC Instruction 03/2025, para 6A(iii)"]
+        }
+      ]
+    },
+    {
+      "notice": "02_ramesh_property_tax_receipt.txt",
+      "facts": {"premises_type": "owned_by_spouse_or_relative_or_other", "in_sez": false},
+      "demands": [
+        {
+          "quote": "Upload the latest property tax receipt of the premises in the name of your father, who has given consent.",
+          "kind": "document",
+          "requirement": "ownership_proof_consenter",
+          "verdict": "LISTED_DOCUMENT",
+          "cites": ["CBIC Instruction 03/2025, para 6A(iii)"]
+        }
+      ]
+    },
+    {
+      "notice": "03_electricity_bill_not_legible.txt",
+      "facts": {"premises_type": "owned_by_spouse_or_relative_or_other", "in_sez": false},
+      "demands": [
+        {
+          "quote": "The electricity bill uploaded is not legible. Upload a clear copy.",
+          "kind": "ground_a_illegible",
+          "requirement": "ownership_proof_consenter",
+          "verdict": "ALLOWED_GROUND",
+          "cites": ["CBIC Instruction 03/2025, para 8(v)(a)"]
+        }
+      ]
+    },
+    {
+      "notice": "04_photo_with_signboard.txt",
+      "facts": {"premises_type": "owned_by_spouse_or_relative_or_other", "in_sez": false},
+      "demands": [
+        {
+          "quote": "Upload a photograph of the owner standing in front of the shop with the signboard visible.",
+          "kind": "document",
+          "requirement": "unlisted",
+          "verdict": "UNLISTED_DOCUMENT",
+          "cites": ["CBIC Instruction 03/2025, para 8(vi)"]
+        }
+      ]
+    },
+    {
+      "notice": "05_owned_original_physical_copies.txt",
+      "facts": {"premises_type": "owned_by_applicant", "in_sez": false},
+      "demands": [
+        {
+          "quote": "Produce the original physical copies of the property tax receipt and electricity bill for verification.",
+          "kind": "document",
+          "requirement": "original_physical_copies",
+          "verdict": "QUERY_SHOULD_NOT_BE_RAISED",
+          "cites": ["CBIC Instruction 03/2025, para 6A(i)"]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+SYNTHETIC - written for testing, not a real notice
+
+FORM GST REG-03
+Notice for Seeking Additional Information / Clarification / Documents
+
+Reference No.: SYNTHETIC-REF-0001
+Application Reference Number (ARN): SYNTHETIC-ARN-0001
+To: Ramesh (synthetic applicant), namkeen maker, Jaipur
+
+This is with reference to your application for registration. The following is required:
+
+1. Please upload a copy of the rent agreement for the principal place of business.
+
+You are required to submit your reply in FORM GST REG-04.
+
+Proper Officer (synthetic)

@@ -1,5 +1,6 @@
-"""JSON Schemas for facts.yaml and rules.yaml. Local only: no remote $ref."""
+"""JSON Schemas for facts.yaml, rules.yaml and messages.yaml. Local only: no remote $ref."""
 
+from dataclasses import dataclass
 from typing import Any
 
 _IDENT = {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$"}
@@ -127,11 +128,70 @@ _LANGS = ["hi", "hi_deva", "en"]
 _STR_KEYS = {"type": "string"}
 SYSTEM_KEYS = ("reask", "escalation", "service_unavailable")
 
+
+@dataclass(frozen=True)
+class NoticeTextSpec:
+    """has_cite: the entry carries its own cite. False where the cite is the requirement's own
+    clause, taken from the Decision. placeholders: the only {names} its text may use."""
+
+    has_cite: bool
+    placeholders: frozenset[str]
+
+
+_QUOTE = frozenset({"quote"})
+_DOC_QUOTE = frozenset({"document", "quote"})
+# One text per notice verdict (REG-03 checker), in this order.
+NOTICE_VERDICTS: dict[str, NoticeTextSpec] = {
+    "allowed_ground_a": NoticeTextSpec(True, _QUOTE),
+    "allowed_ground_b": NoticeTextSpec(True, _QUOTE),
+    "allowed_ground_c": NoticeTextSpec(True, _QUOTE),
+    "allowed_ground_d": NoticeTextSpec(True, _QUOTE),
+    "listed_document": NoticeTextSpec(False, _DOC_QUOTE),
+    "should_not_be_sought": NoticeTextSpec(False, _DOC_QUOTE),
+    "query_should_not_be_raised": NoticeTextSpec(False, _DOC_QUOTE),
+    "not_on_their_path": NoticeTextSpec(False, _DOC_QUOTE),
+    "unlisted_document": NoticeTextSpec(True, _QUOTE),
+    "needs_ca": NoticeTextSpec(False, _QUOTE),
+}
+# Lines shown with every notice report.
+NOTICE_FIXED: dict[str, NoticeTextSpec] = {
+    "reply_in_reg04": NoticeTextSpec(True, frozenset()),
+    "no_reply_may_reject": NoticeTextSpec(True, frozenset()),
+}
+
+
+def _notice_entries(specs: dict[str, NoticeTextSpec]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(specs),
+        "properties": {
+            key: {"$ref": "#/$defs/cited_text" if spec.has_cite else "#/$defs/text"}
+            for key, spec in specs.items()
+        },
+    }
+
+
 MESSAGES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["system", "questions", "explanations"],
+    "required": ["system", "questions", "explanations", "notice"],
     "properties": {
+        "notice": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["documents", "verdicts", "fixed"],
+            "properties": {
+                # Plain name of each requirement, used for {document}.
+                "documents": {
+                    "type": "object",
+                    "propertyNames": _STR_KEYS,
+                    "additionalProperties": {"$ref": "#/$defs/text"},
+                },
+                "verdicts": _notice_entries(NOTICE_VERDICTS),
+                "fixed": _notice_entries(NOTICE_FIXED),
+            },
+        },
         "system": {
             "type": "object",
             "additionalProperties": False,
@@ -171,6 +231,12 @@ MESSAGES_SCHEMA: dict[str, Any] = {
             },
         },
         "explanation": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["cite", *_LANGS],
+            "properties": {"cite": _TEXT, **_TEXT_FIELDS},
+        },
+        "cited_text": {
             "type": "object",
             "additionalProperties": False,
             "required": ["cite", *_LANGS],

@@ -46,6 +46,7 @@ from manzoor_agents import (
     render_notice,
 )
 from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider
+from manzoor_api.pricing import Pricing
 from manzoor_api.sessions import Session, SessionStore
 from manzoor_api.settings import Settings, get_settings
 from manzoor_api.speech_cache import AudioCache
@@ -117,7 +118,10 @@ def get_llm(settings: Annotated[Settings, Depends(get_settings)]) -> LLMProvider
         raise ManzoorError(503, FAKE_PROVIDER)
     try:
         return GeminiProvider(
-            settings.llm_api_key, settings.llm_model, thinking_level=settings.llm_thinking_level
+            settings.llm_api_key,
+            settings.llm_model,
+            thinking_level=settings.llm_thinking_level,
+            price=Pricing(settings.usd_inr).llm,
         )
     except LLMError as exc:  # e.g. "LLM_API_KEY is not set"; never contains the key
         raise ManzoorError(503, f"Cannot use the LLM: {exc}") from None
@@ -125,7 +129,7 @@ def get_llm(settings: Annotated[Settings, Depends(get_settings)]) -> LLMProvider
 
 def get_stt(settings: Annotated[Settings, Depends(get_settings)]) -> SpeechToText:
     try:
-        return SarvamSTT(settings.sarvam_api_key, settings.sarvam_stt_model)
+        return SarvamSTT(settings.sarvam_api_key, settings.sarvam_stt_model, price=Pricing().speech)
     except SpeechError as exc:  # "SARVAM_API_KEY is not set"; never contains the key
         raise ManzoorError(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
 
@@ -134,7 +138,10 @@ def get_realtime(settings: Annotated[Settings, Depends(get_settings)]) -> Realti
     """None when speech is not set up: the voice stream then tells the browser to fall back."""
     try:
         return SarvamRealtimeSTT(
-            settings.sarvam_api_key, settings.sarvam_stt_model, settings.stream_params()
+            settings.sarvam_api_key,
+            settings.sarvam_stt_model,
+            settings.stream_params(),
+            price=Pricing().speech,
         )
     except SpeechError:
         return None
@@ -147,7 +154,10 @@ def get_audio_cache() -> AudioCache:
 def get_tts(settings: Annotated[Settings, Depends(get_settings)]) -> TextToSpeech:
     try:
         return SarvamTTS(
-            settings.sarvam_api_key, settings.sarvam_tts_model, settings.sarvam_tts_speaker
+            settings.sarvam_api_key,
+            settings.sarvam_tts_model,
+            settings.sarvam_tts_speaker,
+            price=Pricing().speech,
         )
     except SpeechError as exc:
         raise ManzoorError(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None

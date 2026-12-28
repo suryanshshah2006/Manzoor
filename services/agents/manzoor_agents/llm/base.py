@@ -18,9 +18,11 @@ class LLMCall:
     model: str
     latency_ms: float
     input_tokens: int | None = None
-    output_tokens: int | None = None
-    cost_inr: float | None = None  # None until per-token prices are configured
+    output_tokens: int | None = None  # the answer's tokens, thinking not included
+    cost_inr: float | None = None  # None if not priced (see manzoor_api.pricing) or no USD_INR
     attempt: int = 1  # 1 for the first try; a provider's retries of the same request count up
+    thinking_tokens: int | None = None  # billed as output tokens
+    cost_usd: float | None = None  # None if not priced: no usage counts, or no price known
 
 
 class LLMProvider(Protocol):

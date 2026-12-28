@@ -10,7 +10,9 @@ Checked against google-genai 3.12.0 (google/genai/types.py):
 Retries: a 503 (model overloaded, common on the free tier) or 429 (rate limited) is retried
 after 2 s, then once more after 5 s; only then is LLMError raised. Nothing else is retried
 (no 400-class error but 429, no timeout, no bad JSON). Every attempt keeps the 20 s timeout,
-so one generate_json() takes at most 3 x 20 s + 7 s = 67 s. Each attempt is one LLMCall.
+so one generate_json() takes at most 3 x 20 s + 7 s = 67 s. Each attempt is one LLMCall,
+with the response's usage_metadata token counts: prompt (input), candidates (output) and
+thoughts (thinking, billed as output). price(call), if given, fills in its cost.
 """
 
 from __future__ import annotations
@@ -71,9 +73,11 @@ class GeminiProvider:
         thinking_level: str = DEFAULT_THINKING_LEVEL,
         sleep: Callable[[float], None] = time.sleep,
         on_retry: Callable[[int, float], None] | None = None,
+        price: Callable[[LLMCall], LLMCall] | None = None,
     ) -> None:
         """sleep: how to wait between attempts (tests inject one that does not sleep).
-        on_retry(attempt_that_failed, wait_s): called before each wait, e.g. to show "..."."""
+        on_retry(attempt_that_failed, wait_s): called before each wait, e.g. to show "...".
+        price: returns the call with its cost filled in (manzoor_api.pricing)."""
         if not api_key.get_secret_value():
             raise LLMError("LLM_API_KEY is not set")
         try:
@@ -93,6 +97,7 @@ class GeminiProvider:
         self.calls: list[LLMCall] = []
         self._sleep = sleep
         self.on_retry = on_retry
+        self._price = price
 
     def __repr__(self) -> str:
         return f"GeminiProvider(model={self.model!r})"
@@ -144,16 +149,16 @@ class GeminiProvider:
 
     def _record(self, start: float, response: Any, attempt: int) -> None:
         usage = getattr(response, "usage_metadata", None)
-        self.calls.append(
-            LLMCall(
-                provider=self.name,
-                model=self.model,
-                latency_ms=(time.perf_counter() - start) * 1000,
-                input_tokens=getattr(usage, "prompt_token_count", None),
-                output_tokens=getattr(usage, "candidates_token_count", None),
-                attempt=attempt,
-            )
+        call = LLMCall(
+            provider=self.name,
+            model=self.model,
+            latency_ms=(time.perf_counter() - start) * 1000,
+            input_tokens=getattr(usage, "prompt_token_count", None),
+            output_tokens=getattr(usage, "candidates_token_count", None),
+            attempt=attempt,
+            thinking_tokens=getattr(usage, "thoughts_token_count", None),
         )
+        self.calls.append(call if self._price is None else self._price(call))
 
     def _scrub(self, text: str) -> str:
         return text.replace(self._api_key.get_secret_value(), "**********")

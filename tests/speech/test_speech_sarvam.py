@@ -3,6 +3,7 @@
 import base64
 import json
 import socket
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -159,6 +160,37 @@ def test_503_and_429_are_retried_after_2_then_5_seconds(status) -> None:
     assert provider.transcribe(WAV, "audio/wav", "hi-IN", "translit") == "haan"
     assert sleeps == list(RETRY_WAITS_S) == [2.0, 5.0]
     assert [c.attempt for c in provider.calls] == [1, 2, 3]
+
+
+def priced(call):
+    return replace(call, cost_inr=1.25)
+
+
+def test_only_an_attempt_that_got_200_is_priced() -> None:
+    server = Server((503, {}), (200, {"transcript": "haan"}))
+    provider = SarvamSTT(SecretStr(KEY), client=server.client(), sleep=lambda s: None, price=priced)
+    provider.transcribe(WAV, "audio/wav", "hi-IN", "translit", audio_seconds=0.5)
+    assert [(c.attempt, c.cost_inr) for c in provider.calls] == [(1, None), (2, 1.25)]
+    assert provider.calls[1].audio_seconds == 0.5
+
+
+def test_tts_is_priced_and_a_timeout_is_not() -> None:
+    server = Server(audio_reply(WAV))
+    provider = SarvamTTS(SecretStr(KEY), client=server.client(), price=priced)
+    provider.speak("namaste", "hi-IN")
+    assert provider.calls[0].characters == 7 and provider.calls[0].cost_inr == 1.25
+    timeout = SarvamSTT(
+        SecretStr(KEY), client=Server(httpx.ReadTimeout("slow")).client(), price=priced
+    )
+    with pytest.raises(SpeechError):
+        timeout.transcribe(WAV, "audio/wav", "hi-IN", "translit", audio_seconds=0.5)
+    assert timeout.calls[0].cost_inr is None
+
+
+def test_without_price_calls_have_no_cost() -> None:
+    provider = stt(Server((200, {"transcript": "haan"})))
+    provider.transcribe(WAV, "audio/wav", "hi-IN", "translit", audio_seconds=0.5)
+    assert provider.calls[0].cost_inr is None
 
 
 def test_retries_end_with_an_error_naming_the_status_and_attempts() -> None:

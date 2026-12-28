@@ -121,10 +121,12 @@ class SarvamRealtimeSTT:
         params: Mapping[str, str] | None = None,
         connect: Connect | None = None,
         on_raw: Callable[[str | bytes], None] | None = None,
+        price: Callable[[SpeechCall], SpeechCall] | None = None,
     ) -> None:
         """params: extra query parameters. connect: tests pass a fake websockets connect.
         on_raw: sees every server message as received; for the smoke test only (the server
-        never sets it, so raw text cannot reach a log)."""
+        never sets it, so raw text cannot reach a log). price: returns a finished session's
+        call with its cost filled in (manzoor_api.pricing), from the billed seconds."""
         if not api_key.get_secret_value():
             raise SpeechError("SARVAM_API_KEY is not set")
         self._api_key = api_key
@@ -132,6 +134,7 @@ class SarvamRealtimeSTT:
         self.params = dict(params or {})
         self._connect = connect or ws_connect
         self.on_raw = on_raw
+        self.price = price
         self.calls: list[SpeechCall] = []
 
     def __repr__(self) -> str:
@@ -215,12 +218,12 @@ class SarvamStream:
         latency = self._final_latency_ms
         if latency is None:
             latency = (time.perf_counter() - self._opened) * 1000
-        self._owner.calls.append(
-            SpeechCall(
-                provider=self._owner.name,
-                model=self._owner.model,
-                kind="stt_stream",
-                latency_ms=latency,
-                audio_seconds=self.billed_seconds,
-            )
+        call = SpeechCall(
+            provider=self._owner.name,
+            model=self._owner.model,
+            kind="stt_stream",
+            latency_ms=latency,
+            audio_seconds=self.billed_seconds,
         )
+        price = self._owner.price
+        self._owner.calls.append(call if price is None else price(call))

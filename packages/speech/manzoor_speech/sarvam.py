@@ -11,7 +11,9 @@ tools/speech_smoke.py):
 
 Retries: like GeminiProvider, a 503 or 429 is retried after 2 s, then once more after 5 s;
 nothing else is retried (no other status, no timeout). Each attempt keeps the 20 s timeout
-and is recorded as one SpeechCall. Errors carry the HTTP status, never the key.
+and is recorded as one SpeechCall; price(call), if given, fills in the cost of an attempt
+that got HTTP 200 (a failed attempt is left unpriced). Errors carry the HTTP status, never
+the key.
 """
 
 from __future__ import annotations
@@ -68,14 +70,17 @@ class _Sarvam:
         model: str,
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        price: Callable[[SpeechCall], SpeechCall] | None = None,
     ) -> None:
-        """client: tests pass one on an httpx.MockTransport. sleep: tests skip the waits."""
+        """client: tests pass one on an httpx.MockTransport. sleep: tests skip the waits.
+        price: returns the call with its cost filled in (manzoor_api.pricing)."""
         if not api_key.get_secret_value():
             raise SpeechError("SARVAM_API_KEY is not set")
         self._api_key = api_key
         self.model = model
         self._client = client if client is not None else httpx.Client(base_url=BASE_URL)
         self._sleep = sleep
+        self._price = price
         self.calls: list[SpeechCall] = []
 
     def __repr__(self) -> str:
@@ -95,7 +100,7 @@ class _Sarvam:
                 raise SpeechError(
                     self._scrub(f"{what} call failed: {type(exc).__name__}")
                 ) from None
-            self._record(start, usage, attempt)
+            self._record(start, usage, attempt, billed=response.status_code == 200)
             if response.status_code == 200:
                 break
             wait = next(waits, None) if response.status_code in RETRYABLE else None
@@ -114,17 +119,18 @@ class _Sarvam:
             raise SpeechError(f"{what} returned JSON that is not an object")
         return data
 
-    def _record(self, start: float, usage: dict[str, Any], attempt: int) -> None:
-        self.calls.append(
-            SpeechCall(
-                provider=self.name,
-                model=self.model,
-                kind=self.kind,
-                latency_ms=(time.perf_counter() - start) * 1000,
-                attempt=attempt,
-                **usage,
-            )
+    def _record(
+        self, start: float, usage: dict[str, Any], attempt: int, billed: bool = False
+    ) -> None:
+        call = SpeechCall(
+            provider=self.name,
+            model=self.model,
+            kind=self.kind,
+            latency_ms=(time.perf_counter() - start) * 1000,
+            attempt=attempt,
+            **usage,
         )
+        self.calls.append(call if not billed or self._price is None else self._price(call))
 
     def _scrub(self, text: str) -> str:
         return text.replace(self._api_key.get_secret_value(), "**********")

@@ -229,6 +229,30 @@ def test_audio_finish_events_and_the_billing_record() -> None:
     (call,) = realtime.calls
     assert (call.kind, call.audio_seconds, call.model) == ("stt_stream", 2.5, "saaras:v4")
     assert call.latency_ms >= 0 and socket_.closed and socket_.close_code == 1000
+    assert call.cost_inr is None  # no price given
+
+
+def test_a_finished_session_is_priced_from_the_billed_seconds() -> None:
+    from manzoor_api.pricing import Pricing
+
+    def session(*events):
+        realtime = provider(Connector(FakeSocket(*events)), price=Pricing().speech)
+
+        async def go():
+            stream = await realtime.open("hi-IN", "translit")
+            await stream.finish()
+            await collect(stream)
+            await stream.close()
+
+        run(go())
+        return realtime.calls[0]
+
+    billed = session(
+        ev("transcript.final", transcript="nahi"), ev("session.end", audio_duration_s=6)
+    )
+    assert billed.cost_inr == pytest.approx(6 / 60 * 0.49)
+    unbilled = session(ev("transcript.final", transcript="nahi"))  # closed without session.end
+    assert unbilled.audio_seconds is None and unbilled.cost_inr is None
 
 
 def test_finish_with_flush_sends_flush_then_end() -> None:

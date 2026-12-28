@@ -8,8 +8,10 @@ from pathlib import Path
 import pytest
 
 from manzoor_agents.llm import FakeProvider, LLMError
+from manzoor_agents.llm import paced as paced_module
 from manzoor_rules import JOURNEYS_DIR, load_journey, load_messages
 from manzoor_speech import FakeSTT, SpeechError, silent_wav
+from manzoor_speech.mp4 import m4a_seconds
 
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "eval_speech.py"
 PACK = JOURNEYS_DIR / "gst_registration_proprietorship"
@@ -152,111 +154,11 @@ def test_a_short_csv_line_is_a_problem_not_a_crash(ev, pack, tmp_path) -> None:
 # ---- audio length --------------------------------------------------------------------------
 
 
-def box(kind: bytes, body: bytes = b"") -> bytes:
-    return struct.pack(">I4s", 8 + len(body), kind) + body
-
-
-def media_header(kind: bytes, version: int, timescale: int, duration: int, tail: bytes) -> bytes:
-    if version == 0:
-        body = struct.pack(">B3sIIII", 0, b"\0\0\0", 0xE7587409, 0xE7587409, timescale, duration)
-    else:
-        body = struct.pack(">B3sQQIQ", 1, b"\0\0\0", 1, 1, timescale, duration)
-    return box(kind, body + tail)
-
-
-RECORDED = (48000, 163822)  # timescale and duration read from a real recording: 3.41 s
-# The bytes "mvhd" inside the audio data, with fields the old byte search read as 0 s.
-AUDIO_DATA = b"\x21\x10" * 50 + b"mvhd\0" + b"\0" * 11 + struct.pack(">II", 1000, 0) + b"\x5a" * 300
-
-
-def recorder_m4a(
-    movie: tuple[int, int] | None = RECORDED,
-    media: tuple[int, int] = RECORDED,
-    version: int = 0,
-    large_mdat: bool = False,
-    moov_to_end: bool = False,
-) -> bytes:
-    """Shaped like a Windows Sound Recorder .m4a (box sizes as in the real file): ftyp, uuid,
-    pdin, mdat, then moov (mvhd, trak with tkhd and mdia: mdhd, hdlr, minf), udta."""
-    mdat = box(b"mdat", AUDIO_DATA)
-    if large_mdat:  # a 64-bit size
-        mdat = struct.pack(">I4sQ", 1, b"mdat", 16 + len(AUDIO_DATA)) + AUDIO_DATA
-    mdia = box(
-        b"mdia",
-        media_header(b"mdhd", version, *media, b"\x55\xc4\0\0")
-        + box(b"hdlr", b"\0" * 37)
-        + box(b"minf", box(b"smhd", b"\0" * 8) + box(b"stbl", box(b"stts", b"\0" * 8))),
-    )
-    children = (
-        (media_header(b"mvhd", version, *movie, b"\0" * 80) if movie else b"")
-        + box(b"trak", box(b"tkhd", b"\0" * 84) + mdia)
-        + box(b"udta", box(b"meta", b"\0" * 45))
-    )
-    moov = box(b"moov", children)
-    if moov_to_end:  # size 0: the box runs to the end of the file
-        moov = struct.pack(">I4s", 0, b"moov") + children
-    head = box(b"ftyp", b"M4A \0\0\0\0M4A mp42") + box(b"uuid", b"\0" * 32)
-    return head + box(b"pdin", b"\0" * 12) + mdat + moov
-
-
 def test_wav_length(ev) -> None:
     assert ev.audio_seconds(silent_wav(1.5, 8000), ".wav") == 1.5
     assert ev.audio_seconds(b"not a wav", ".wav") is None
-
-
-@pytest.mark.parametrize(
-    ("audio", "seconds"),
-    [
-        (recorder_m4a(), 163822 / 48000),  # not the "mvhd" bytes inside the audio data
-        (recorder_m4a(version=1), 163822 / 48000),
-        (recorder_m4a(movie=(1000, 2500), version=1), 2.5),  # the movie header comes first
-        (recorder_m4a(movie=None, media=(44100, 44100 * 3)), 3.0),  # no mvhd: the track's mdhd
-        (recorder_m4a(movie=(48000, 0), media=(16000, 32000)), 2.0),  # mvhd says 0: mdhd
-        (recorder_m4a(movie=(0, 5)), 163822 / 48000),  # mvhd without a timescale: mdhd
-        (recorder_m4a(large_mdat=True), 163822 / 48000),
-        (recorder_m4a(moov_to_end=True), 163822 / 48000),
-    ],
-)
-def test_m4a_length(ev, audio, seconds) -> None:
-    assert ev.audio_seconds(audio, ".m4a") == pytest.approx(seconds)
-
-
-def test_the_old_byte_search_would_read_the_audio_data(ev) -> None:
-    audio = recorder_m4a()
-    assert audio.find(b"mvhd") < audio.find(b"moov")  # the trap the box walk avoids
-    assert ev.m4a_seconds(audio) == pytest.approx(3.413, abs=0.001)
-
-
-def test_m4a_track_without_media_header_is_skipped(ev) -> None:
-    mdhd = media_header(b"mdhd", 0, 8000, 12000, b"\0" * 4)
-    audio = box(b"moov", box(b"trak", box(b"tkhd")) + box(b"trak", box(b"mdia", mdhd)))
-    assert ev.m4a_seconds(audio) == 1.5
-
-
-UNKNOWN_32 = 0xFFFFFFFF
-
-
-@pytest.mark.parametrize(
-    "audio",
-    [
-        b"no boxes here at all",
-        recorder_m4a(movie=(0, 0), media=(0, 0)),  # no timescale
-        recorder_m4a(movie=(1000, 0), media=(1000, 0)),  # zero length
-        recorder_m4a(movie=(1000, UNKNOWN_32), media=(1000, UNKNOWN_32)),  # "unknown"
-        recorder_m4a(movie=None, media=(1000, 2**64 - 1), version=1),
-        recorder_m4a()[:-60],  # cut short: moov does not fit
-        recorder_m4a(version=1)[:-60],
-        box(b"moov", box(b"mvhd", b"\0" * 10)),  # header too short, version 0
-        box(b"moov", box(b"mvhd", b"\x01" + b"\0" * 20)),  # too short, version 1
-        box(b"moov", box(b"mvhd")),  # empty
-        box(b"moov", box(b"mvhd", b"\x02" + b"\0" * 40)),  # unknown version
-        struct.pack(">I4s", 1, b"mdat") + b"\0\0",  # a 64-bit size cut short
-        struct.pack(">I4s", 4, b"moov") + b"\0" * 40,  # a size smaller than its header
-        struct.pack(">I4sQ", 1, b"moov", 8) + b"\0" * 40,  # 64-bit size below its header
-    ],
-)
-def test_unreadable_m4a_length_is_none(ev, audio) -> None:
-    assert ev.m4a_seconds(audio) is None
+    assert ev.audio_seconds(b"not an m4a", ".m4a") is None  # manzoor_speech.mp4
+    assert ev.m4a_seconds is m4a_seconds
 
 
 MPEG1_128K_44K = b"\xff\xfb\x90\x00"  # MPEG-1 Layer III, 128 kbit/s, 44.1 kHz
@@ -307,97 +209,6 @@ RATE_LIMIT_TEXT = (
     " 'details': [{'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '37s'}]}}"
     " (after 3 attempts)"
 )
-
-
-class Clock:
-    """A fake monotonic clock: sleeping moves it on."""
-
-    def __init__(self) -> None:
-        self.now = 100.0
-        self.slept: list[float] = []
-
-    def __call__(self) -> float:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.slept.append(seconds)
-        self.now += seconds
-
-
-def paced(ev, responses, clock, said=None):
-    return ev.PacedLLM(
-        lambda pause: FakeProvider(responses),
-        clock=clock,
-        sleep=clock.sleep,
-        say=(said.append if said is not None else lambda _: None),
-    )
-
-
-def test_llm_calls_are_at_least_the_gap_apart(ev) -> None:
-    clock = Clock()
-    llm = paced(ev, [{"n": 1}, {"n": 2}, {"n": 3}], clock)
-    assert llm.generate_json("s", "u", {}) == {"n": 1}  # the first: no wait
-    clock.now += 1.0  # the extraction took 1 s
-    assert llm.generate_json("s", "u", {}) == {"n": 2}
-    clock.now += 10.0  # long enough already
-    assert llm.generate_json("s", "u", {}) == {"n": 3}
-    assert clock.slept == [pytest.approx(3.5)]
-    assert ev.LLM_GAP_S == 4.5 and len(llm.calls) == 3 and llm.calls is llm.inner.calls
-
-
-def test_the_providers_own_retries_are_paced_too(ev) -> None:
-    class Retrying:
-        calls: list = []
-
-        def __init__(self, pause) -> None:
-            self.pause = pause
-
-        def generate_json(self, system_prompt, user_message, schema):
-            self.pause(2.0)  # the provider's 2 s retry wait, before its second attempt
-            return {"ok": True}
-
-    clock = Clock()
-    llm = ev.PacedLLM(Retrying, clock=clock, sleep=clock.sleep)
-    assert llm.generate_json("s", "u", {}) == {"ok": True}
-    assert clock.slept == [4.5]  # not 2 s: the gap wins
-
-
-def test_a_429_waits_the_apis_retry_delay_once(ev) -> None:
-    clock, said = Clock(), []
-    llm = paced(ev, [LLMError(RATE_LIMIT_TEXT), {"ok": True}], clock, said)
-    assert llm.generate_json("s", "u", {}) == {"ok": True}
-    assert clock.slept == [pytest.approx(37.135689188)]
-    assert said == ["      rate limited: waiting 37 s as the API asks, then one more try"]
-
-
-def test_a_429_without_a_delay_waits_a_minute_then_gives_up(ev) -> None:
-    clock = Clock()
-    gave_up = LLMError("Gemini call failed: rate limited (429 RESOURCE_EXHAUSTED): again")
-    llm = paced(ev, [LLMError(f"{ev.RATE_LIMITED}: no delay"), gave_up, {"unused": 1}], clock)
-    with pytest.raises(LLMError, match="again"):
-        llm.generate_json("s", "u", {})
-    assert clock.slept == [60.0]  # one wait, one more try, then the error
-
-
-def test_other_llm_errors_are_not_retried(ev) -> None:
-    clock = Clock()
-    llm = paced(ev, [LLMError("Gemini call failed: ServerError: 503"), {"unused": 1}], clock)
-    with pytest.raises(LLMError, match="503"):
-        llm.generate_json("s", "u", {})
-    assert clock.slept == []
-
-
-@pytest.mark.parametrize(
-    ("message", "delay"),
-    [
-        (RATE_LIMIT_TEXT, 37.135689188),  # the first one named
-        ("{'retryDelay': '29s'}", 29.0),
-        ('{"retryDelay": "12.5s"}', 12.5),
-        ("rate limited, no hint", None),
-    ],
-)
-def test_retry_delay(ev, message, delay) -> None:
-    assert ev.retry_delay(message) == delay
 
 
 @pytest.mark.parametrize(
@@ -590,7 +401,7 @@ def test_main_runs_writes_results_and_exits_1_on_wrong(ev, tmp_path, capsys, mon
     monkeypatch.setattr(
         ev, "GeminiProvider", lambda key, model, thinking_level, sleep: pauses.append(sleep) or llm
     )
-    monkeypatch.setattr(ev, "LLM_GAP_S", 0.0)  # no real waits in a test
+    monkeypatch.setattr(paced_module, "LLM_GAP_S", 0.0)  # no real waits in a test
     path, audio = manifest(tmp_path, "a.wav,in_sez,false,\n")
     out = tmp_path / "results.md"
     assert ev.main(["--manifest", str(path), "--audio", str(audio), "--out", str(out)]) == 1

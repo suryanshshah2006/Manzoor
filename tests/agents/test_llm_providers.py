@@ -1,6 +1,7 @@
 """FakeProvider and GeminiProvider (with a stub client: no network)."""
 
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import httpx
@@ -98,6 +99,36 @@ def test_gemini_sends_system_prompt_and_schema_as_structured_output() -> None:
         15,
     )
     assert call.latency_ms >= 0 and call.cost_inr is None
+
+
+def test_gemini_records_thinking_tokens_and_prices_each_call() -> None:
+    usage = SimpleNamespace(
+        prompt_token_count=900, candidates_token_count=30, thoughts_token_count=210
+    )
+    priced = []
+
+    def price(call):
+        priced.append(call)
+        return replace(call, cost_usd=0.5, cost_inr=42.0)
+
+    provider = GeminiProvider(
+        SecretStr(KEY),
+        "gemini-test",
+        client=SimpleNamespace(models=StubModels(reply("{}", usage))),
+        price=price,
+    )
+    provider.generate_json("s", "u", SCHEMA)
+    (call,) = provider.calls
+    assert (call.input_tokens, call.output_tokens, call.thinking_tokens) == (900, 30, 210)
+    assert (call.cost_usd, call.cost_inr) == (0.5, 42.0) and priced[0].cost_usd is None
+
+
+def test_gemini_without_price_or_thinking_leaves_them_none() -> None:
+    usage = SimpleNamespace(prompt_token_count=9, candidates_token_count=3)
+    provider = gemini(StubModels(reply("{}", usage)))
+    provider.generate_json("s", "u", SCHEMA)
+    (call,) = provider.calls
+    assert call.thinking_tokens is None and call.cost_usd is None and call.cost_inr is None
 
 
 def test_gemini_without_usage_metadata_records_no_tokens() -> None:

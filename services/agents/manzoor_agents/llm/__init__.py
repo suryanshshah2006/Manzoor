@@ -3,5 +3,14 @@
 from manzoor_agents.llm.base import LLMCall, LLMError, LLMProvider
 from manzoor_agents.llm.fake import FakeProvider, FakeRequest
 from manzoor_agents.llm.gemini import GeminiProvider
+from manzoor_agents.llm.paced import PacedLLM
 
-__all__ = ["FakeProvider", "FakeRequest", "GeminiProvider", "LLMCall", "LLMError", "LLMProvider"]
+__all__ = [
+    "FakeProvider",
+    "FakeRequest",
+    "GeminiProvider",
+    "LLMCall",
+    "LLMError",
+    "LLMProvider",
+    "PacedLLM",
+]

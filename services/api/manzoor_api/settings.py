@@ -7,7 +7,7 @@ Empty values in .env (e.g. "LLM_PROVIDER=") fall back to the defaults below.
 from typing import Literal
 from urllib.parse import parse_qsl
 
-from pydantic import SecretStr, field_validator
+from pydantic import PositiveFloat, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from manzoor_agents.llm.gemini import DEFAULT_THINKING_LEVEL, thinking_level_from_name
@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.5-flash-lite"
     # One of the google-genai SDK's ThinkingLevel names, any case; stored upper-case.
     llm_thinking_level: str = DEFAULT_THINKING_LEVEL
+    # Rupees per US dollar, for LLM costs in rupees (manzoor_api.pricing). Unset: USD only.
+    usd_inr: PositiveFloat | None = None
 
     @field_validator("llm_thinking_level")
     @classmethod

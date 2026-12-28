@@ -63,3 +63,14 @@ expected value or `unclear`, note), then:
 ```powershell
 python tools/eval_speech.py   # both STT modes -> the intake extraction; writes eval/speech/results.md
 ```
+
+Cost and latency of one case (LIVE, billed): one synthetic Ramesh case through the real app
+code (no server started): two typed answers, the first question and the result summary spoken,
+one voice answer (`eval/speech/audio/04.m4a`, your own recording; if it is missing, the
+spoken first question padded to 5 s, and the report says so), notice fixture 06. Prices, with their sources and check dates, are in
+`services/api/manzoor_api/pricing.py`. Set `USD_INR` in `.env` for rupee totals (Gemini is
+priced in US dollars); without it the LLM cost is shown in USD only.
+
+```powershell
+python tools/cost_case.py   # table per step, total per case, cases per Rs 100; writes eval/cost/results.md
+```

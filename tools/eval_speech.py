@@ -21,9 +21,9 @@ fact, with the question in hi for translit and hi_deva for transcribe). Scores:
          "unclear" row: the dangerous case.
 - ERROR  the STT or LLM call failed: not scored.
 
-LLM requests are paced for the Gemini free tier (15 requests a minute): at least LLM_GAP_S
-apart, the provider's own retries included. If the provider still gives up on a 429, the
-API's retryDelay (or DEFAULT_RETRY_DELAY_S if it names none) is waited once, then one more try.
+LLM requests are paced for the Gemini free tier (manzoor_agents.llm.PacedLLM: at least
+4.5 s apart, the provider's own retries included; after a 429 the provider gave up on, the
+API's retryDelay is waited once, then one more try).
 
 Prints each row (transcript, value, outcome, STT ms, LLM ms; the full error text for an
 ERROR) and a summary per mode (counts, median latencies, audio seconds, STT cost at
@@ -41,22 +41,21 @@ import re
 import statistics
 import struct
 import sys
-import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from pydantic import ValidationError
 
 from manzoor_agents import Asked, IntakeAgent, ServiceUnavailable, rejection_reason
-from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider
-from manzoor_agents.llm.gemini import RATE_LIMITED
+from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider, PacedLLM
+from manzoor_api.pricing import SARVAM_STT
 from manzoor_api.settings import Settings
 from manzoor_rules import JOURNEYS_DIR, FactType, Journey, Messages, load_journey, load_messages
 from manzoor_rules.conditions import FactValue
 from manzoor_speech import SarvamSTT, SpeechError, SpeechToText
+from manzoor_speech.mp4 import m4a_seconds
 from manzoor_speech.wav import wav_seconds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,14 +63,12 @@ PACK = JOURNEYS_DIR / "gst_registration_proprietorship"
 EVAL_DIR = ROOT / "eval" / "speech"
 LANGUAGE_CODE = "hi-IN"
 MODES = (("translit", "hi"), ("transcribe", "hi_deva"))  # STT mode, UI language of the agent
-STT_RS_PER_MINUTE = 0.49  # Sarvam pricing page, speech-to-text, retrieved 28 Dec 2026
+STT_RS_PER_MINUTE = SARVAM_STT.amount  # manzoor_api.pricing
 MAX_AUDIO_S = 30.0  # Sarvam REST STT limit
 UNCLEAR = "unclear"
 OUTCOMES = ("PASS", "SAFE", "WRONG", "ERROR")
 CONTENT_TYPES = {".wav": "audio/wav", ".m4a": "audio/mp4", ".mp3": "audio/mpeg"}
 COLUMNS = ["file", "fact", "expected", "note"]
-LLM_GAP_S = 4.5  # Gemini free tier: 15 requests a minute; one per 4.5 s is 13.3 a minute
-DEFAULT_RETRY_DELAY_S = 60.0  # a 429 that names no retryDelay: wait out a whole minute
 STATUS_LABELS = {429: "rate limited", 503: "unavailable"}
 
 
@@ -177,67 +174,6 @@ def audio_seconds(audio: bytes, suffix: str) -> float | None:
     return mp3_seconds(audio)
 
 
-def _mp4_boxes(data: bytes, start: int, end: int) -> Iterator[tuple[bytes, int, int]]:
-    """(type, body start, box end) for each box in data[start:end]. Handles 64-bit sizes and
-    size 0 (to the end); stops at a box that does not fit."""
-    at = start
-    while at + 8 <= end:
-        size, kind = struct.unpack(">I4s", data[at : at + 8])
-        head = 8
-        if size == 1:
-            if at + 16 > end:
-                return
-            size, head = struct.unpack(">Q", data[at + 8 : at + 16])[0], 16
-        elif size == 0:
-            size = end - at
-        if size < head or at + size > end:
-            return
-        yield kind, at + head, at + size
-        at += size
-
-
-def _mp4_find(data: bytes, path: tuple[bytes, ...], start: int, end: int) -> tuple[int, int]:
-    """Body start and end of the first box along path (e.g. moov, mvhd), or (-1, -1)."""
-    for kind, body, box_end in _mp4_boxes(data, start, end):
-        if kind != path[0]:
-            continue
-        if len(path) == 1:
-            return body, box_end
-        found = _mp4_find(data, path[1:], body, box_end)
-        if found[0] >= 0:
-            return found
-    return -1, -1
-
-
-def _mp4_header_seconds(data: bytes, body: int, end: int) -> float | None:
-    """duration / timescale from an mvhd or mdhd body (full box: version, flags, times).
-    Version 0 has 32-bit times and duration, version 1 64-bit."""
-    version = data[body] if body < end else None
-    if version == 0 and body + 20 <= end:
-        timescale, duration = struct.unpack(">II", data[body + 12 : body + 20])
-        unknown = 0xFFFFFFFF
-    elif version == 1 and body + 32 <= end:
-        timescale, duration = struct.unpack(">IQ", data[body + 20 : body + 32])
-        unknown = 0xFFFFFFFFFFFFFFFF
-    else:
-        return None
-    if not timescale or not duration or duration == unknown:
-        return None
-    return duration / timescale
-
-
-def m4a_seconds(audio: bytes) -> float | None:
-    """The movie header (moov/mvhd) duration / timescale, else the first track's media header
-    (moov/trak/mdia/mdhd). Found by walking the boxes: the bytes "mvhd" can also occur inside
-    the audio data, which comes before moov in Windows Sound Recorder files."""
-    for path in ((b"moov", b"mvhd"), (b"moov", b"trak", b"mdia", b"mdhd")):
-        body, end = _mp4_find(audio, path, 0, len(audio))
-        seconds = _mp4_header_seconds(audio, body, end) if body >= 0 else None
-        if seconds is not None:
-            return seconds
-    return None
-
-
 _MP3_BITRATES = {  # kbit/s by bitrate index, Layer III
     1: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),  # MPEG-1
     2: (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),  # MPEG-2 and 2.5
@@ -274,18 +210,7 @@ def mp3_seconds(audio: bytes) -> float | None:
 
 # ---- LLM pacing and error summaries --------------------------------------------------------
 
-_RETRY_DELAY = re.compile(
-    r"retryDelay['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s|retry in (\d+(?:\.\d+)?)\s*s"
-)
 _STATUS = re.compile(r"(?<![\d.])([45]\d\d)(?![\d.])")
-
-
-def retry_delay(message: str) -> float | None:
-    """The API's suggested wait in seconds, from a rate-limit error's text, or None."""
-    found = _RETRY_DELAY.search(message)
-    if found is None:
-        return None
-    return float(found.group(1) or found.group(2))
 
 
 def short_error(exc: Exception) -> str:
@@ -297,55 +222,6 @@ def short_error(exc: Exception) -> str:
     status = int(found.group(1))
     label = STATUS_LABELS.get(status)
     return f"{type(exc).__name__} {status}" + (f" {label}" if label else "")
-
-
-class PacedLLM:
-    """The LLM, paced for a requests-per-minute quota. Every request starts at least gap_s
-    after the previous one: generate_json pauses before the first attempt, and the provider
-    gets pause() as its sleep, so its own retries are paced too. If the provider gives up on
-    a 429, the API's retryDelay is waited once and the call made once more."""
-
-    def __init__(
-        self,
-        make: Callable[[Callable[[float], None]], LLMProvider],
-        gap_s: float | None = None,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-        say: Callable[[str], None] = print,
-    ) -> None:
-        """make(pause): builds the provider, giving it pause as its sleep between retries.
-        gap_s: seconds between requests, LLM_GAP_S if None."""
-        self._gap_s = LLM_GAP_S if gap_s is None else gap_s
-        self._clock, self._sleep, self._say = clock, sleep, say
-        self._last: float | None = None
-        self.inner = make(self.pause)
-
-    @property
-    def calls(self) -> list:
-        return self.inner.calls
-
-    def pause(self, wait_s: float = 0.0) -> None:
-        """Before a request: wait at least wait_s, and until gap_s after the last request."""
-        if self._last is not None:
-            wait_s = max(wait_s, self._last + self._gap_s - self._clock())
-        if wait_s > 0:
-            self._sleep(wait_s)
-        self._last = self._clock()
-
-    def generate_json(
-        self, system_prompt: str, user_message: str, schema: dict[str, Any]
-    ) -> dict[str, Any]:
-        self.pause()
-        try:
-            return self.inner.generate_json(system_prompt, user_message, schema)
-        except LLMError as exc:
-            if RATE_LIMITED not in str(exc):
-                raise
-            delay = retry_delay(str(exc))
-        wait = DEFAULT_RETRY_DELAY_S if delay is None else delay
-        self._say(f"      rate limited: waiting {wait:.0f} s as the API asks, then one more try")
-        self.pause(wait)
-        return self.inner.generate_json(system_prompt, user_message, schema)
 
 
 # ---- scoring -------------------------------------------------------------------------------
@@ -513,7 +389,7 @@ def markdown(results: Sequence[Result], summaries: Sequence[Summary], header: st
         "PASS: the expected value was accepted. SAFE: the answer was rejected (asked again).",
         "WRONG: a different value was accepted (the dangerous case). ERROR: a call failed.",
         f"STT cost at Rs {STT_RS_PER_MINUTE} per minute of audio (Sarvam pricing page,"
-        " 28 Dec 2026).",
+        f" {SARVAM_STT.checked}).",
         "",
         "## Summary",
         "",

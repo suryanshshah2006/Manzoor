@@ -20,6 +20,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "SARVAM_TTS_MODEL",
         "SARVAM_TTS_SPEAKER",
         "SARVAM_STREAM_PARAMS",
+        "USD_INR",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -110,3 +111,23 @@ def test_stream_params_are_parsed_url_style(monkeypatch: pytest.MonkeyPatch) -> 
     assert Settings(_env_file=None).stream_params() == {}
     monkeypatch.setenv("SARVAM_STREAM_PARAMS", "stream_type=test&vad=1")
     assert Settings(_env_file=None).stream_params() == {"stream_type": "test", "vad": "1"}
+
+
+def test_usd_inr_is_optional_and_must_be_positive(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).usd_inr is None
+    monkeypatch.setenv("USD_INR", "")
+    assert Settings(_env_file=None).usd_inr is None
+    monkeypatch.setenv("USD_INR", "85.5")
+    assert Settings(_env_file=None).usd_inr == 85.5
+    for bad in ("0", "-1", "lots"):
+        monkeypatch.setenv("USD_INR", bad)
+        with pytest.raises(ValidationError) as info:
+            Settings(_env_file=None)
+        assert info.value.errors()[0]["loc"] == ("usd_inr",)
+
+
+def test_env_example_lists_usd_inr() -> None:
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / ".env.example"
+    assert "\nUSD_INR=\n" in example.read_text(encoding="utf-8")

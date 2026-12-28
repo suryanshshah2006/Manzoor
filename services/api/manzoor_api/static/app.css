@@ -158,8 +158,20 @@ blockquote {
   background: var(--paper-2); font: 400 0.85rem/1.5 var(--mono); white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.fixed { margin: 1.25rem 0 0; padding: 0.75rem 0 0; border-top: var(--rule); }
+/* Verdict chip: same colour as its card. */
+.chip {
+  display: inline-block; margin: 0 0 0.6rem; padding: 0.3rem 0.55rem; border-radius: 2px;
+  font-size: 0.78rem; font-weight: 600; line-height: 1.2;
+}
+.card.green .chip { background: var(--green); color: #fff; }
+.card.red .chip { background: transparent; color: var(--red); border: 1.5px solid var(--red); }
+.card.gold .chip { background: var(--ink); color: var(--gold); }
+
+/* 8(vii) and 8(viii): one boxed card with a bold heading. */
+.card.fixed { margin: 1.25rem 0 0; border: 2px solid var(--ink); }
+.card.fixed h3 { font-weight: 700; }
 .fixed p { margin: 0 0 0.6rem; }
+.fixed p:last-child { margin-bottom: 0; }
 
 /* ---- reply --------------------------------------------------------------------------- */
 .draft-notice {

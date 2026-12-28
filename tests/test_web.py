@@ -167,6 +167,67 @@ def test_page_labels_in_every_language(label) -> None:
     assert label in (STATIC_DIR / "app.js").read_text(encoding="utf-8")
 
 
+CHIPS = {
+    "LISTED_DOCUMENT": ("Dena hai", "देना है", "Provide this"),
+    "ALLOWED_GROUND": ("Officer maang sakte hain", "अधिकारी माँग सकते हैं", "The officer may ask this"),
+    "SHOULD_NOT_BE_SOUGHT": (
+        "Nahi maanga jaana chahiye",
+        "नहीं माँगा जाना चाहिए",
+        "Should not be asked",
+    ),
+    "QUERY_SHOULD_NOT_BE_RAISED": (
+        "Query nahi uthaani chahiye",
+        "क्वेरी नहीं उठानी चाहिए",
+        "Query should not be raised",
+    ),
+    "UNLISTED_DOCUMENT": ("List mein nahi", "सूची में नहीं", "Not in the list"),
+    "NEEDS_CA": ("CA se poochhein", "CA से पूछें", "Ask a CA"),
+    "NOT_ON_THEIR_PATH": ("CA se poochhein", "CA से पूछें", "Ask a CA"),
+}
+
+
+def ui_tables() -> dict[str, str]:
+    labels = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    labels = labels.split("const UI")[1].split("const VERDICT_COLOUR")[0]
+    after_hi = labels.split("\n  hi: {")[1]
+    hi, after_hi_deva = after_hi.split("\n  hi_deva: {")
+    hi_deva, en = after_hi_deva.split("\n  en: {")
+    return {"hi": hi, "hi_deva": hi_deva, "en": en}
+
+
+def test_every_verdict_kind_has_a_chip_in_every_language() -> None:
+    from manzoor_agents.notice import VerdictKind
+
+    assert set(CHIPS) == {kind.value for kind in VerdictKind}
+    tables = ui_tables()
+    for kind, texts in CHIPS.items():
+        for lang, text in zip(("hi", "hi_deva", "en"), texts, strict=True):
+            assert f'{kind}: "{text}"' in tables[lang], (kind, lang)
+
+
+@pytest.mark.parametrize(
+    ("lang", "title"),
+    [
+        ("hi", "7 working days mein jawaab dein"),
+        ("hi_deva", "7 कार्य दिवस में जवाब दें"),
+        ("en", "Reply within 7 working days"),
+    ],
+)
+def test_fixed_lines_card_heading_in_every_language(lang, title) -> None:
+    assert f'fixedTitle: "{title}"' in ui_tables()[lang]
+
+
+def test_verdict_cards_carry_a_chip_and_the_fixed_lines_share_one_boxed_card() -> None:
+    script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'el("span", { class: "chip" }, t("chips")[v.verdict]' in script_text
+    assert '{ class: "card fixed" },\n    el("h3", {}, t("fixedTitle")),' in script_text
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    assert ".card.fixed { margin: 1.25rem 0 0; border: 2px solid var(--ink); }" in css
+    assert ".card.fixed h3 { font-weight: 700; }" in css
+    for colour in ("green", "red", "gold"):  # chip colour follows its card
+        assert f".card.{colour} .chip {{" in css
+
+
 def test_page_keeps_content_clear_of_the_fixed_top_bar() -> None:
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     assert "padding-top: var(--header-h)" in css and "position: fixed" in css

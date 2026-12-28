@@ -28,6 +28,16 @@ const UI = {
     footer: "Sirf banaaye hue jawaab. Asli PAN, Aadhaar, GSTIN ya phone number nahi.",
     expired: "Yeh session khatam ho gaya. Phir se shuru karein.",
     failed: "Server se jawaab nahi mila. Thodi der baad phir koshish karein.",
+    fixedTitle: "7 working days mein jawaab dein",
+    chips: {
+      LISTED_DOCUMENT: "Dena hai",
+      ALLOWED_GROUND: "Officer maang sakte hain",
+      SHOULD_NOT_BE_SOUGHT: "Nahi maanga jaana chahiye",
+      QUERY_SHOULD_NOT_BE_RAISED: "Query nahi uthaani chahiye",
+      UNLISTED_DOCUMENT: "List mein nahi",
+      NEEDS_CA: "CA se poochhein",
+      NOT_ON_THEIR_PATH: "CA se poochhein",
+    },
   },
   hi_deva: {
     banner: "सिंथेटिक डेमो। कहीं कुछ भी सबमिट नहीं होता।",
@@ -53,6 +63,16 @@ const UI = {
     footer: "सिर्फ़ बनाए हुए जवाब। असली PAN, आधार, GSTIN या फ़ोन नंबर नहीं।",
     expired: "यह सेशन ख़त्म हो गया। फिर से शुरू करें।",
     failed: "सर्वर से जवाब नहीं मिला। थोड़ी देर बाद फिर कोशिश करें।",
+    fixedTitle: "7 कार्य दिवस में जवाब दें",
+    chips: {
+      LISTED_DOCUMENT: "देना है",
+      ALLOWED_GROUND: "अधिकारी माँग सकते हैं",
+      SHOULD_NOT_BE_SOUGHT: "नहीं माँगा जाना चाहिए",
+      QUERY_SHOULD_NOT_BE_RAISED: "क्वेरी नहीं उठानी चाहिए",
+      UNLISTED_DOCUMENT: "सूची में नहीं",
+      NEEDS_CA: "CA से पूछें",
+      NOT_ON_THEIR_PATH: "CA से पूछें",
+    },
   },
   en: {
     banner: "Synthetic demo. Nothing is submitted anywhere.",
@@ -78,6 +98,16 @@ const UI = {
     footer: "Made-up answers only. No real PAN, Aadhaar, GSTIN or phone numbers.",
     expired: "This session has ended. Start again.",
     failed: "No answer from the server. Please try again in a little while.",
+    fixedTitle: "Reply within 7 working days",
+    chips: {
+      LISTED_DOCUMENT: "Provide this",
+      ALLOWED_GROUND: "The officer may ask this",
+      SHOULD_NOT_BE_SOUGHT: "Should not be asked",
+      QUERY_SHOULD_NOT_BE_RAISED: "Query should not be raised",
+      UNLISTED_DOCUMENT: "Not in the list",
+      NEEDS_CA: "Ask a CA",
+      NOT_ON_THEIR_PATH: "Ask a CA",
+    },
   },
 };
 
@@ -351,15 +381,18 @@ function showVerdicts(data) {
     el(
       "article",
       { class: `card ${VERDICT_COLOUR[v.verdict] || "gold"}` },
+      el("span", { class: "chip" }, t("chips")[v.verdict] || t("chips").NEEDS_CA),
       v.intro ? el("p", { class: "intro" }, v.intro) : null,
       el("blockquote", {}, v.quote),
       el("p", {}, v.text),
       citeLine(v.cites),
     ),
   );
+  // 8(vii) reply deadline and 8(viii) may reject: one boxed card under one heading.
   const fixed = el(
-    "div",
-    { class: "fixed" },
+    "section",
+    { class: "card fixed" },
+    el("h3", {}, t("fixedTitle")),
     ...data.fixed.map((line) => el("p", {}, line.text, citeLine(line.cites))),
   );
   $("verdicts").replaceChildren(...cards, fixed);

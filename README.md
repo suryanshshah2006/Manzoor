@@ -55,3 +55,11 @@ python tools/stream_smoke.py --flush                  # also send {"event": "flu
 
 If the smoke test shows the realtime endpoint needs other query parameters, put them in
 `SARVAM_STREAM_PARAMS` in `.env` (URL style, `a=1&b=2`); no code change is needed.
+
+Speech evaluation (LIVE, billed): put your recordings (.wav, .m4a or .mp3, at most 30 s) in
+`eval/speech/audio/` (git-ignored), list them in `eval/speech/manifest.csv` (file, fact,
+expected value or `unclear`, note), then:
+
+```powershell
+python tools/eval_speech.py   # both STT modes -> the intake extraction; writes eval/speech/results.md
+```

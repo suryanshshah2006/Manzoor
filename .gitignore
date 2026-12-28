@@ -23,6 +23,7 @@ npm-debug.log*
 recordings/
 uploads/
 eval/audio/
+eval/speech/audio/
 
 # Editors / OS
 .DS_Store

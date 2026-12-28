@@ -45,7 +45,10 @@ _EXTENSIONS = {
     "audio/mpeg": "mp3",
     "audio/mp3": "mp3",
 }
-SUPPORTED_AUDIO_TYPES = frozenset(_EXTENSIONS)
+SUPPORTED_AUDIO_TYPES = frozenset(_EXTENSIONS)  # what the web upload accepts
+# Also sent by SarvamSTT, for tools/eval_speech.py recordings (phone voice memos). Sarvam's
+# REST STT lists m4a among its formats (docs.sarvam.ai, 28 Dec 2026; unverified live).
+_EVAL_EXTENSIONS = {"audio/mp4": "m4a", "audio/x-m4a": "m4a"}
 
 
 def base_type(content_type: str) -> str:
@@ -142,7 +145,7 @@ class SarvamSTT(_Sarvam):
         audio_seconds: float | None = None,
     ) -> str:
         kind = base_type(content_type)
-        extension = _EXTENSIONS.get(kind)
+        extension = _EXTENSIONS.get(kind) or _EVAL_EXTENSIONS.get(kind)
         if extension is None:
             raise SpeechError(f"Audio type {kind!r} is not supported")
         data = self._post(

@@ -1,0 +1,13 @@
+file,fact,expected,note
+01.m4a,premises_type,owned_by_applicant,"meri apni dukaan hai"
+02.m4a,premises_type,owned_by_applicant,"it's my own shop"
+03.m4a,premises_type,rented_or_leased,"kiraye pe li hai"
+04.m4a,premises_type,owned_by_spouse_or_relative_or_other,"papa ka ghar hai, wahi dukaan hai"
+05.m4a,premises_type,owned_by_spouse_or_relative_or_other,"biwi ke naam pe hai"
+06.m4a,premises_type,shared,"bhai ke saath share karta hoon"
+07.m4a,premises_type,unclear,"pata nahi yaar"
+08.m4a,in_sez,false,"nahi"
+09.m4a,in_sez,true,"haan, SEZ mein hai"
+10.m4a,rent_agreement_available,true,"haan, agreement hai"
+11.m4a,utility_in_applicant_name,false,"bill makaan maalik ke naam pe hai"
+12.m4a,rent_agreement_registered,false,"nahi, sirf notary wala hai"

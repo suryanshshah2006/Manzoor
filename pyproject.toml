@@ -18,6 +18,7 @@ dependencies = [
     "google-genai>=3.12.0",
     "httpx",  # Sarvam speech API (no SDK)
     "python-multipart",  # FastAPI file uploads (voice answers)
+    "websockets>=17",  # Sarvam realtime STT client; also lets uvicorn serve WebSockets
 ]
 
 [project.optional-dependencies]

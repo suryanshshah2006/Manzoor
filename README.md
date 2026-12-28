@@ -44,3 +44,14 @@ Check the Sarvam API by hand (LIVE, billed; writes `smoke.wav`):
 ```powershell
 python tools/speech_smoke.py
 ```
+
+Check live transcription by hand (LIVE, billed; prints every realtime event, raw JSON too):
+
+```powershell
+python tools/stream_smoke.py                          # translit, hi-IN
+python tools/stream_smoke.py --param stream_type=...  # try other query parameters
+python tools/stream_smoke.py --flush                  # also send {"event": "flush"} before end
+```
+
+If the smoke test shows the realtime endpoint needs other query parameters, put them in
+`SARVAM_STREAM_PARAMS` in `.env` (URL style, `a=1&b=2`); no code change is needed.

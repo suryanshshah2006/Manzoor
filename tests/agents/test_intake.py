@@ -10,13 +10,16 @@ from rules_helpers import notice_section, reply_section, speech_section
 from manzoor_agents import (
     ESCALATION_REASON,
     MAX_TRIES,
+    REJECTIONS,
     SYSTEM_PROMPT,
+    Asked,
     Escalation,
     Finished,
     IntakeAgent,
     ServiceUnavailable,
     evidence_found,
     extraction_schema,
+    rejection_reason,
 )
 from manzoor_agents.llm import FakeProvider, LLMError
 from manzoor_rules import (
@@ -327,6 +330,90 @@ def test_string_for_a_bool_fact_is_rejected(ppob) -> None:
 )
 def test_evidence_match_ignores_case_and_spacing_only(evidence, answer, found) -> None:
     assert evidence_found(evidence, answer) is found
+
+
+VOICE = "Papa ka ghar hai, wahi dukan hai."
+
+
+@pytest.mark.parametrize(
+    ("evidence", "answer", "found"),
+    [
+        ("papa ka ghar hai", VOICE, True),
+        ("wahi dukaan hai", VOICE, True),  # dukaan / dukan: one edit, 4+ letters
+        ("Papa ka ghar hai wahi dukan hai", VOICE, True),  # commas dropped by the LLM
+        ("nahi", "Nahi.", True),
+        ("kiraya pe", "Kiraye pe hai", True),
+        ("नहीं, ज़मीन मेरी है", "जी नहीं। जमीन मेरी है॥", True),  # nukta and danda
+        ("जमीन मेरी", "ज़मीन मेरी है", True),
+        ("mera apna ghar", VOICE, False),  # words never said
+        ("a", "a ghar", False),  # one letter
+        ("ka ha", "ka ha hai", False),  # no token of 3+ letters
+        ("No", "No.", True),  # the whole answer: any length
+        ("ना", "ना", True),
+        ("no", "no idea yaar", False),  # short, and only part of the answer
+        ("...", "...", False),  # nothing left after cleaning
+        ("ghar ka papa", VOICE, False),  # same words, other order
+        ("papa ghar", VOICE, False),  # a word in between: not one run
+        ("dukaaan", VOICE, False),  # two edits
+        ("ghr", VOICE, False),  # 3 letters: exact only
+        ("wahi dukan hai aur", VOICE, False),  # runs past the answer
+        ("...", VOICE, False),  # punctuation only
+    ],
+)
+def test_evidence_match_is_tolerant_but_grounded(evidence, answer, found) -> None:
+    assert evidence_found(evidence, answer) is found
+
+
+def _rejected(ppob, response, answer="Papa ka ghar hai", facts=None):
+    journey, messages = ppob
+    agent = IntakeAgent(journey, messages, FakeProvider([response]))
+    asked = Asked("premises_type", "q", None, facts or {})
+    return agent.answer(asked, answer)
+
+
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        ({"value": None, "evidence": "", "status": "unclear"}, "status_unclear"),
+        (clear(None, "papa ka ghar"), "value_not_allowed"),
+        (clear("palace", "papa ka ghar"), "value_not_allowed"),
+        (clear(True, "papa ka ghar"), "value_not_allowed"),  # a bool for an enum fact
+        (clear(SPOUSE, "mera apna ghar"), "evidence_not_found"),
+        ({"value": SPOUSE, "evidence": 7, "status": "clear"}, "evidence_not_found"),
+    ],
+)
+def test_each_rejection_carries_its_reason_code(ppob, response, reason) -> None:
+    turn = _rejected(ppob, response)
+    assert isinstance(turn, Asked) and turn.reask is not None
+    assert turn.rejected == reason == rejection_reason(turn) and reason in REJECTIONS
+
+
+def test_a_bool_value_must_be_a_real_bool(ppob) -> None:
+    journey, messages = ppob
+    agent = IntakeAgent(journey, messages, FakeProvider([clear(0, "nahi")]))
+    turn = agent.answer(Asked("in_sez", "q", None, {"premises_type": SPOUSE}), "nahi")
+    assert turn.rejected == "value_not_allowed"  # 0 == False, but it is not a bool
+
+
+def test_validate_failed_when_the_facts_cannot_be_validated(ppob) -> None:
+    turn = _rejected(ppob, clear(SPOUSE, "papa ka ghar"), facts={"no_such_fact": True})
+    assert turn.rejected == "validate_failed"
+
+
+def test_empty_provider_error_escalation_and_accepted_reasons(ppob) -> None:
+    journey, messages = ppob
+    asked = Asked("premises_type", "q", None, {})
+    agent = IntakeAgent(journey, messages, FakeProvider([LLMError("down")]))
+    assert agent.answer(asked, "   ").rejected == "empty"
+    assert rejection_reason(agent.answer(asked, "x")) == "provider_error"
+    last = Asked("premises_type", "q", "reask", {}, failed_tries=MAX_TRIES - 1)
+    agent = IntakeAgent(journey, messages, FakeProvider([clear(SPOUSE, "palace")]))
+    escalated = agent.answer(last, "papa ka ghar")
+    assert isinstance(escalated, Escalation) and rejection_reason(escalated) == "evidence_not_found"
+    agent = IntakeAgent(journey, messages, FakeProvider([clear(SPOUSE, "papa ka ghar")]))
+    accepted = agent.answer(asked, VOICE)
+    assert isinstance(accepted, Asked) and accepted.fact == "in_sez"
+    assert rejection_reason(accepted) is None and rejection_reason(object()) is None
 
 
 # ---- what the LLM sees --------------------------------------------------------------------

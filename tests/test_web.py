@@ -15,8 +15,19 @@ from manzoor_api import web
 from manzoor_api.main import CSP, STATIC_DIR, app
 from manzoor_api.sessions import MAX_SESSIONS, TTL_S, SessionStore
 from manzoor_api.settings import Settings, get_settings
+from manzoor_api.speech_cache import AudioCache
 from manzoor_rules import Status
-from manzoor_speech import FakeSTT, FakeTTS, SarvamSTT, SarvamTTS, SpeechError, silent_wav
+from manzoor_speech import (
+    END,
+    FakeRealtimeSTT,
+    FakeSTT,
+    FakeTTS,
+    SarvamSTT,
+    SarvamTTS,
+    SpeechError,
+    StreamEvent,
+    silent_wav,
+)
 
 KEY = "AIza-TEST-not-a-real-key-web-777"
 NOTICES = Path(__file__).resolve().parent / "fixtures" / "notices"
@@ -77,6 +88,14 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "create_connection", refuse)
 
 
+@pytest.fixture(autouse=True)
+def quick(monkeypatch) -> None:
+    """Wait 50 ms (not 5 s) for the final transcript and session.end after stop."""
+    from manzoor_api import voice_stream
+
+    monkeypatch.setattr(voice_stream, "FINAL_WAIT_S", 0.05)
+
+
 @pytest.fixture
 def clock() -> Clock:
     return Clock()
@@ -103,8 +122,20 @@ def tts() -> FakeTTS:
 
 
 @pytest.fixture
-def client(store, llm, stt, tts):
+def audio_cache() -> AudioCache:
+    return AudioCache()
+
+
+@pytest.fixture
+def realtime() -> FakeRealtimeSTT:
+    return FakeRealtimeSTT()
+
+
+@pytest.fixture
+def client(store, llm, stt, tts, audio_cache, realtime):
     app.dependency_overrides[web.get_store] = lambda: store
+    app.dependency_overrides[web.get_audio_cache] = lambda: audio_cache
+    app.dependency_overrides[web.get_realtime] = lambda: realtime
     app.dependency_overrides[web.get_llm] = lambda: llm
     app.dependency_overrides[web.get_stt] = lambda: stt
     app.dependency_overrides[web.get_tts] = lambda: tts
@@ -281,6 +312,7 @@ def test_answers_lead_to_a_grouped_decision(client, llm) -> None:
     turn = client.post(f"/api/session/{session}/answer", json={"text": PREMISES_ANSWER}).json()
     assert turn == {
         "type": "question",
+        "fact": "in_sez",
         "question": messages.questions["in_sez"].text.en,
         "reask": None,
     }
@@ -553,7 +585,8 @@ def test_answer_and_notice_text_are_never_logged(client, llm, caplog) -> None:
     session = decided(client, llm)
     script(llm, DEMANDS_06)
     client.post(f"/api/session/{session}/notice", json={"text": SAMPLE})
-    assert "answer read: Finished" in caplog.text and "notice read: 3 demand(s)" in caplog.text
+    assert "answer read (typed): Finished" in caplog.text
+    assert "notice read: 3 demand(s)" in caplog.text
     for secret_text in (PREMISES_ANSWER, SEZ_ANSWER, "rent agreement", "SYNTHETIC-REF-0006"):
         assert secret_text not in caplog.text
 
@@ -623,6 +656,7 @@ def test_voice_answer_goes_down_the_typed_answer_path(client, llm, stt, lang, la
     assert response.status_code == 200
     assert response.json() == {
         "type": "question",
+        "fact": "in_sez",
         "question": getattr(messages.questions["in_sez"].text, lang),
         "reask": None,
         "heard": PREMISES_ANSWER,
@@ -755,7 +789,8 @@ def test_audio_and_transcripts_are_never_logged(client, llm, stt, caplog) -> Non
     script(llm, PREMISES)
     say(client, session)
     say(client, session)
-    assert "answer read: Asked" in caplog.text and "speech-to-text failed: Sarvam" in caplog.text
+    assert "answer read (voice upload): Asked" in caplog.text
+    assert "speech-to-text failed: Sarvam" in caplog.text
     for secret in (PREMISES_ANSWER, "SYNTHETIC-AUDIO-MARKER", "wife"):
         assert secret not in caplog.text
 
@@ -885,7 +920,9 @@ def test_everything_spoken_is_a_messages_yaml_text_never_the_letter(client, llm,
     script(llm, DEMANDS_06)
     reply = client.post(f"/api/session/{session}/notice", json={"text": SAMPLE}).json()["reply"]
     speak(client, session, "result_summary")
-    assert len(tts.requests) == 8
+    # 8 speak calls, 5 syntheses: hi and hi_deva speak the same Devanagari texts, and the
+    # second result summary comes from the cache
+    assert len(tts.requests) == 5
     allowed = spoken_lines(messages, "hi_deva") | spoken_lines(messages, "en")
     for request in tts.requests:
         for line in request.text.split("\n"):
@@ -962,7 +999,10 @@ def test_voice_button_starts_hidden_and_auto_play_starts_off() -> None:
     assert '<input type="checkbox" id="autoplay">' in html  # not checked
     script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
     assert "autoplay: false" in script_text and "MAX_RECORDING_S = 25" in script_text
-    assert "function hideVoice()" in script_text and "catch {\n    hideVoice();" in script_text
+    assert "function hideVoice()" in script_text
+    assert (
+        "catch {\n    ctx?.close().catch(() => {});\n    hideVoice();" in script_text
+    )  # mic refused
 
 
 def test_upload_title_on_the_page_is_the_spoken_messages_yaml_text() -> None:
@@ -1007,8 +1047,525 @@ def test_speakable_sources_have_no_slash_in_any_language() -> None:
     _, messages = web.get_pack()
     sources = [*messages.system.values(), *messages.speech.values()]
     sources += [*messages.notice.documents.values()]
+    sources += [explanation.text for explanation in messages.explanations.values()]
     for question in messages.questions.values():
         sources += [question.text, *question.answers.values()]
     for text in sources:
         for lang in ("hi", "hi_deva", "en"):
             assert "/" not in getattr(text, lang), (lang, getattr(text, lang))
+
+
+# ---- live transcription (WebSocket relay) ----------------------------------------------------
+
+PCM = b"\x01\x00" * 1600  # 100 ms of 16 kHz PCM16
+STOP = '{"type": "stop"}'
+TERMINAL = {"turn", "fallback", "error"}
+
+
+def partial(text: str) -> StreamEvent:
+    return StreamEvent("transcript.partial", text)
+
+
+def final(text: str) -> StreamEvent:
+    return StreamEvent("transcript.final", text)
+
+
+def stream_answer(client, session, frames=3, stop=True, frame=PCM) -> list[dict]:
+    """Send `frames` PCM frames (and a stop), return every message up to the terminal one."""
+    from starlette.websockets import WebSocketDisconnect
+
+    messages = []
+    with client.websocket_connect(f"/api/session/{session}/voice-stream") as ws:
+        for _ in range(frames):
+            ws.send_bytes(frame)
+        if stop:
+            ws.send_text(STOP)
+        while True:
+            try:
+                message = ws.receive_json()
+            except WebSocketDisconnect:
+                break
+            messages.append(message)
+            if message["type"] in TERMINAL:
+                break
+    return messages
+
+
+def test_stream_relays_partials_then_runs_the_typed_answer_path(client, llm, realtime) -> None:
+    _, messages = web.get_pack()
+    realtime.on_open = [StreamEvent("session.begin")]
+    realtime.on_frame = {
+        0: [StreamEvent("vad.speech_start"), partial("meri")],
+        1: [partial("meri wife"), StreamEvent("vad.speech_end")],
+    }
+    realtime.on_finish = [final(PREMISES_ANSWER), StreamEvent("session.end", audio_duration_s=2.5)]
+    script(llm, PREMISES)
+    session = start(client)
+    got = stream_answer(client, session)
+    assert got[:4] == [
+        {"type": "speech_start"},
+        {"type": "partial", "text": "meri"},
+        {"type": "partial", "text": "meri wife"},
+        {"type": "speech_end"},
+    ]
+    assert got[-1] == {
+        "type": "turn",
+        "turn": {
+            "type": "question",
+            "fact": "in_sez",
+            "question": messages.questions["in_sez"].text.hi,
+            "reask": None,
+            "heard": PREMISES_ANSWER,
+        },
+    }
+    assert realtime.opened == [("hi-IN", "translit")]  # mode applies to the final transcript
+    (stream,) = realtime.streams
+    assert (stream.frames, stream.finished, stream.closed) == (3, True, True)
+    assert PREMISES_ANSWER in llm.requests[0].user_message  # same evidence check
+    assert realtime.calls[0].audio_seconds == 2.5  # billed from session.end
+
+
+@pytest.mark.parametrize(
+    ("lang", "expected"),
+    [
+        ("hi", ("hi-IN", "translit")),
+        ("hi_deva", ("hi-IN", "transcribe")),
+        ("en", ("en-IN", "transcribe")),
+    ],
+)
+def test_stream_mode_follows_the_ui_language(client, realtime, lang, expected) -> None:
+    stream_answer(client, start(client, lang), frames=1)
+    assert realtime.opened == [expected]
+
+
+def test_finals_are_joined_and_the_last_one_is_awaited(client, llm, realtime) -> None:
+    realtime.on_frame = {
+        0: [StreamEvent("vad.speech_start"), final("meri wife")],
+        1: [StreamEvent("vad.speech_start")],
+    }
+    realtime.on_finish = [final("ke naam pe hai")]
+    script(llm, PREMISES)
+    got = stream_answer(client, start(client))
+    assert got[-1]["turn"]["heard"] == "meri wife ke naam pe hai"
+
+
+def test_session_end_ends_the_wait_at_once(client, llm, realtime, monkeypatch) -> None:
+    import time
+
+    from manzoor_api import voice_stream
+
+    monkeypatch.setattr(voice_stream, "FINAL_WAIT_S", 30.0)
+    realtime.on_finish = [final(PREMISES_ANSWER), StreamEvent("session.end", audio_duration_s=1)]
+    script(llm, PREMISES)
+    began = time.perf_counter()
+    assert stream_answer(client, start(client))[-1]["turn"]["heard"] == PREMISES_ANSWER
+    assert time.perf_counter() - began < 10  # did not sit out the 30 s wait
+
+
+def test_default_wait_after_end_is_5_seconds(monkeypatch) -> None:
+    from manzoor_api import voice_stream
+
+    monkeypatch.undo()  # the autouse quick fixture lowered it
+    assert voice_stream.Relay(None, None).final_wait_s == 5.0
+
+
+def test_a_final_before_stop_is_kept(client, llm, realtime) -> None:
+    realtime.on_frame = {0: [partial("haan")], 1: [final("  haan ji  "), final(" ")]}
+    script(llm, UNCLEAR)
+    got = stream_answer(client, start(client))
+    assert got[-1]["turn"]["heard"] == "haan ji"
+    assert realtime.streams[0].finished
+
+
+@pytest.mark.parametrize("on_finish", [[], [StreamEvent("session.end")]])
+def test_silence_is_an_empty_answer_asked_again(client, llm, realtime, on_finish) -> None:
+    _, messages = web.get_pack()
+    realtime.on_finish = on_finish
+    got = stream_answer(client, start(client))
+    turn = got[-1]["turn"]
+    assert turn["heard"] == "" and turn["reask"] == messages.system["reask"].hi
+    assert llm.requests == []
+
+
+@pytest.mark.parametrize(
+    "script_",
+    [
+        {"on_frame": {0: [partial("ha")]}},  # speech heard, never finalised
+        {"on_frame": {0: [StreamEvent("error", code="E1", is_fatal=True)]}},
+        {"on_frame": {0: [END]}},  # the stream closed while the user was speaking
+        {"on_frame": {0: [StreamEvent("session.end")]}},
+        {"on_frame": {1: [SpeechError("Sarvam realtime closed: ConnectionClosedError")]}},
+        {"open_error": SpeechError("Sarvam realtime refused the connection: HTTP 403")},
+    ],
+)
+def test_stream_failures_tell_the_browser_to_upload_instead(
+    client, llm, realtime, store, script_
+) -> None:
+    for name, value in script_.items():
+        setattr(realtime, name, value)
+    session = start(client)
+    before = store.get(session).turn
+    got = stream_answer(client, session)
+    assert got[-1] == {"type": "fallback"}
+    assert store.get(session).turn is before and llm.requests == []
+    assert store.get(session).lock.acquire(blocking=False)  # released for the upload
+
+
+def test_without_sarvam_set_up_the_stream_falls_back(client, store) -> None:
+    app.dependency_overrides[web.get_realtime] = lambda: None
+    assert stream_answer(client, start(client), frames=1)[-1] == {"type": "fallback"}
+
+
+def test_non_fatal_stream_errors_are_logged_as_codes_only(client, llm, realtime, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    realtime.on_frame = {0: [StreamEvent("error", code="W7", message=PREMISES_ANSWER)]}
+    realtime.on_finish = [final(PREMISES_ANSWER), StreamEvent("session.end", audio_duration_s=0.3)]
+    script(llm, PREMISES)
+    assert stream_answer(client, start(client))[-1]["type"] == "turn"
+    assert "non-fatal errors ['W7']" in caplog.text
+    assert "voice stream: sent 0.3 s, billed 0.3 s, 1 final(s)" in caplog.text
+
+
+def test_audio_partials_and_transcripts_are_never_logged(client, llm, realtime, caplog):
+    caplog.set_level(logging.DEBUG)
+    realtime.on_frame = {0: [partial("SECRET-PARTIAL wife")]}
+    realtime.on_finish = [final(PREMISES_ANSWER)]
+    script(llm, PREMISES)
+    stream_answer(client, start(client), frame=b"SYNTHETIC-AUDIO-MARKER!!")
+    realtime.on_frame = {0: [partial("SECRET-PARTIAL")]}  # then a failure
+    realtime.on_finish = []
+    stream_answer(client, start(client))
+    assert "billed unknown" in caplog.text and "falls back to upload" in caplog.text
+    for secret in (PREMISES_ANSWER, "SECRET-PARTIAL", "SYNTHETIC-AUDIO-MARKER", "wife"):
+        assert secret not in caplog.text
+
+
+def test_the_25_second_limit_ends_the_audio(client, llm, realtime, monkeypatch) -> None:
+    from manzoor_api import voice_stream
+
+    monkeypatch.setattr(voice_stream, "MAX_STREAM_BYTES", 2 * len(PCM))
+    realtime.on_finish = [final("haan")]
+    script(llm, UNCLEAR)
+    got = stream_answer(client, start(client), frames=3, stop=False)
+    assert [m["type"] for m in got] == ["limit", "turn"]
+    assert realtime.streams[0].frames == 2
+
+
+def test_default_stream_limit_is_25_seconds_of_16_khz_pcm16() -> None:
+    from manzoor_api import voice_stream
+
+    assert voice_stream.MAX_STREAM_BYTES == 25 * 16_000 * 2 == voice_stream.max_stream_bytes()
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [b"\x01", b"", b"\0\0" * 16_001],  # odd length, empty, over 1 s
+)
+def test_bad_frames_are_refused(client, realtime, frame) -> None:
+    got = stream_answer(client, start(client), frames=1, frame=frame)
+    assert got[-1]["type"] == "error" and got[-1]["status"] == 400
+    assert realtime.streams[0].closed
+
+
+def test_text_other_than_stop_is_refused(client) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    with client.websocket_connect(f"/api/session/{start(client)}/voice-stream") as ws:
+        ws.send_text("hello")
+        message = ws.receive_json()
+        with pytest.raises(WebSocketDisconnect) as gone:
+            ws.receive_json()
+    assert message["type"] == "error" and "stop message" in message["detail"]
+    assert gone.value.code == 1003
+
+
+def test_stream_to_an_unknown_session(client) -> None:
+    got = stream_answer(client, "nope", frames=0, stop=False)
+    assert got == [{"type": "error", "status": 404, "detail": web._EXPIRED}]
+
+
+def test_stream_after_the_decision_is_409_without_opening_sarvam(client, llm, realtime) -> None:
+    got = stream_answer(client, decided(client, llm), frames=0, stop=False)
+    assert got[-1]["status"] == 409 and realtime.opened == []
+
+
+def test_stream_while_busy_is_409(client, store) -> None:
+    session = start(client)
+    store.get(session).lock.acquire()
+    try:
+        got = stream_answer(client, session, frames=0, stop=False)
+    finally:
+        store.get(session).lock.release()
+    assert got == [{"type": "error", "status": 409, "detail": web._BUSY}]
+
+
+def test_a_too_long_live_transcript_is_413(client, llm, realtime) -> None:
+    realtime.on_finish = [final("haan " * 300)]
+    got = stream_answer(client, start(client))
+    assert got[-1]["status"] == 413 and llm.requests == []
+
+
+def test_llm_failure_after_a_live_answer_keeps_the_question(client, llm, realtime) -> None:
+    realtime.on_finish = [final(PREMISES_ANSWER)]
+    script(llm, LLMError("down"))
+    got = stream_answer(client, start(client))
+    assert got[-1]["turn"]["type"] == "service_unavailable"
+    assert got[-1]["turn"]["heard"] == PREMISES_ANSWER
+
+
+def test_browser_leaving_mid_stream_releases_the_session(client, store, realtime, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    session = start(client)
+    with client.websocket_connect(f"/api/session/{session}/voice-stream") as ws:
+        ws.send_bytes(PCM)
+    assert store.get(session).lock.acquire(blocking=False)
+    assert isinstance(store.get(session).turn, web.Asked)
+    assert "the browser left" in caplog.text
+
+
+def test_without_a_usable_llm_the_handshake_is_refused(store, realtime) -> None:
+    from starlette.testclient import WebSocketDenialResponse
+
+    app.dependency_overrides[web.get_store] = lambda: store
+    app.dependency_overrides[web.get_realtime] = lambda: realtime
+    app.dependency_overrides[get_settings] = lambda: _settings(llm_provider="fake")
+    session = store.create("hi", web.Asked("premises_type", "q", None, {}))
+    try:
+        with pytest.raises(WebSocketDenialResponse) as denied:
+            with TestClient(app).websocket_connect(f"/api/session/{session.id}/voice-stream"):
+                pass
+    finally:
+        app.dependency_overrides.clear()
+    assert denied.value.status_code == 503  # the page falls back; the upload says why
+
+
+class SarvamServer:
+    """A fake Sarvam realtime socket: answers once the audio and the end message arrived."""
+
+    def __init__(self, replies: list[str], after_sends: int) -> None:
+        self.replies = list(replies)
+        self.after_sends = after_sends
+        self.sent = 0
+        self.close_code = None
+
+    async def send(self, data) -> None:
+        self.sent += 1
+        self.last_sent = data
+
+    async def recv(self):
+        import asyncio
+
+        from websockets.exceptions import ConnectionClosedOK
+        from websockets.frames import Close
+
+        while self.sent < self.after_sends:
+            await asyncio.sleep(0.005)
+        if not self.replies:
+            raise ConnectionClosedOK(Close(1000, ""), None)
+        return self.replies.pop(0)
+
+    async def close(self, code: int = 1000) -> None:
+        self.close_code = code
+
+
+def test_sarvam_key_never_reaches_the_browser(client, llm) -> None:
+    import json as json_
+
+    from manzoor_speech import SarvamRealtimeSTT
+
+    replies = [
+        json_.dumps({"type": "transcript.partial", "transcript": "meri"}),
+        json_.dumps({"type": "transcript.final", "transcript": PREMISES_ANSWER}),
+        json_.dumps({"type": "session.end", "audio_duration_s": 1.3}),
+    ]
+    seen = {}
+
+    async def connect(url, **kwargs):
+        seen.update(url=url, **kwargs)
+        seen["server"] = SarvamServer(replies, after_sends=3 + 1)  # 3 frames + {"event": "end"}
+        return seen["server"]
+
+    realtime = SarvamRealtimeSTT(SecretStr(KEY), connect=connect)
+    app.dependency_overrides[web.get_realtime] = lambda: realtime
+    script(llm, PREMISES)
+    got = stream_answer(client, start(client))
+    assert got[-1]["turn"]["heard"] == PREMISES_ANSWER
+    assert seen["additional_headers"] == {"api-subscription-key": KEY}  # server side only
+    assert KEY not in seen["url"] and all(KEY not in json_.dumps(m) for m in got)
+    assert realtime.calls[0].audio_seconds == 1.3
+    assert seen["server"].last_sent == '{"event": "end"}' and seen["server"].close_code == 1000
+
+
+def test_get_realtime_is_none_without_a_key_and_carries_stream_params() -> None:
+    from manzoor_speech import SarvamRealtimeSTT
+
+    assert web.get_realtime(_settings(sarvam_api_key="")) is None
+    realtime = web.get_realtime(
+        _settings(sarvam_api_key=KEY, sarvam_stream_params="stream_type=test&x=1")
+    )
+    assert isinstance(realtime, SarvamRealtimeSTT)
+    assert realtime.params == {"stream_type": "test", "x": "1"}
+    assert "stream_type=test&x=1" in realtime.url("hi-IN", "translit")
+
+
+def test_ending_the_socket_tolerates_a_browser_already_gone() -> None:
+    import asyncio
+
+    class Gone:
+        async def send_json(self, message):
+            raise RuntimeError("closed")
+
+    asyncio.run(web._ws_end(Gone(), {"type": "fallback"}))  # no exception
+
+
+def test_stop_message_parsing() -> None:
+    from manzoor_api.voice_stream import _is_stop
+
+    assert _is_stop('{"type": "stop"}') and not _is_stop("stop") and not _is_stop(None)
+
+
+# ---- speak: any question, cached -------------------------------------------------------------
+
+
+def test_speak_any_question_of_the_journey_by_fact(client, llm, tts) -> None:
+    _, messages = web.get_pack()
+    session = decided(client, llm, "en")  # no current question any more
+    response = client.post(
+        f"/api/session/{session}/speak", json={"what": "question", "fact": "in_sez"}
+    )
+    assert response.status_code == 200
+    assert tts.requests[-1].text == messages.questions["in_sez"].text.en
+    client.post(
+        f"/api/session/{session}/speak",
+        json={"what": "question", "fact": "premises_type", "reask": True},
+    )
+    assert tts.requests[-1].text == "\n".join(
+        [messages.system["reask"].en, messages.questions["premises_type"].text.en]
+    )
+
+
+def test_speak_an_unknown_fact_is_422(client, tts) -> None:
+    response = client.post(
+        f"/api/session/{start(client)}/speak", json={"what": "question", "fact": "pan_number"}
+    )
+    assert response.status_code == 422 and tts.requests == []
+
+
+def test_replay_comes_from_the_cache_not_sarvam(client, tts, audio_cache, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    first = speak(client, start(client), "question")
+    second = speak(client, start(client, "hi_deva"), "question")  # same Devanagari text
+    assert first.content == second.content and len(tts.requests) == 1
+    assert len(audio_cache) == 1 and "(cached)" in caplog.text
+
+
+def test_audio_cache_is_an_lru_of_50() -> None:
+    cache = AudioCache()
+    assert cache.max_entries == 50
+    small = AudioCache(max_entries=2)
+    keys = [AudioCache.key("hi-IN", text) for text in ("a", "b", "c")]
+    assert len(set(keys)) == 3 and AudioCache.key("hi-IN", "a") == keys[0]
+    assert AudioCache.key("en-IN", "a") != keys[0]
+    small.put(keys[0], b"A")
+    small.put(keys[1], b"B")
+    assert small.get(keys[0]) == b"A"  # now the most recent
+    small.put(keys[2], b"C")
+    assert small.get(keys[1]) is None and small.get(keys[0]) == b"A" and len(small) == 2
+    assert web.get_audio_cache() is web.get_audio_cache()
+
+
+# ---- errors the page can recognise -----------------------------------------------------------
+
+
+def test_our_errors_are_marked_and_framework_errors_are_not(client) -> None:
+    ours = client.post("/api/session/nope/answer", json={"text": "x"})
+    assert ours.json() == {"detail": web._EXPIRED, "source": "manzoor"}
+    assert client.get("/api/nope").json() == {"detail": "Not Found"}  # no "source"
+    assert "source" not in client.get("/api/session").json()  # 405 from the framework
+    session = start(client)
+    big = say(client, session, b"\0" * (3 * 1024 * 1024))
+    assert big.status_code == 413 and big.json()["source"] == "manzoor"
+
+
+def test_page_shows_the_service_unavailable_text_for_unexpected_errors() -> None:
+    _, messages = web.get_pack()
+    tables = ui_tables()
+    for lang in ("hi", "hi_deva", "en"):
+        text = getattr(messages.system["service_unavailable"], lang)
+        assert f'unavailable: "{text}"' in tables[lang]
+    script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'data.source === "manzoor"' in script_text and 't("failed")' not in script_text
+    assert "console.warn(`Manzoor API: HTTP ${response.status} from ${path}`)" in script_text
+
+
+# ---- page: live voice and the player ---------------------------------------------------------
+
+
+def test_worklet_is_served_from_the_page_itself(client) -> None:
+    response = client.get("/pcm-worklet.js")
+    assert response.status_code == 200 and "javascript" in response.headers["content-type"]
+    assert 'registerProcessor("pcm-capture"' in response.text
+    assert response.headers["content-security-policy"] == CSP  # nothing new for worklets
+
+
+@pytest.mark.parametrize(
+    ("lang", "labels"),
+    [
+        ("hi", {"pause": "Rokein", "seek": "Kahan se sunein", "speed": "Raftaar"}),
+        ("hi_deva", {"pause": "रोकें", "seek": "कहाँ से सुनें", "speed": "रफ़्तार"}),
+        ("en", {"pause": "Pause", "seek": "Position", "speed": "Speed"}),
+    ],
+)
+def test_player_labels_in_every_language(lang, labels) -> None:
+    table = ui_tables()[lang]
+    for key, text in labels.items():
+        assert f'{key}: "{text}"' in table
+
+
+def test_page_has_the_level_bar_and_player_parts() -> None:
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert '<span id="voice-level" class="voice-level" aria-hidden="true" hidden>' in html
+    script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for part in ('class: "pp"', 'type: "range", class: "seek"', 'class: "speed"', "1.5 : 1"):
+        assert part in script_text
+    assert "AUTO_STOP_MS = 1500" in script_text and "/voice-stream" in script_text
+    assert "nowPlaying.pause()" in script_text  # only one plays at a time
+
+
+# ---- why an answer was rejected: reason codes in the log, never text ------------------------
+
+
+def test_rejection_reasons_are_logged_for_typed_voice_and_stream(
+    client, llm, stt, realtime, caplog
+) -> None:
+    caplog.set_level(logging.INFO)
+    wrong = {"value": SPOUSE, "evidence": "mera apna ghar", "status": "clear"}
+    script(llm, wrong, UNCLEAR, wrong)
+    client.post(f"/api/session/{start(client)}/answer", json={"text": PREMISES_ANSWER})
+    stt._transcripts.append(PREMISES_ANSWER)
+    say(client, start(client))
+    realtime.on_finish = [final(PREMISES_ANSWER), StreamEvent("session.end")]
+    stream_answer(client, start(client))
+    assert "answer read (typed): Asked, rejected: evidence_not_found" in caplog.text
+    assert "answer read (voice upload): Asked, rejected: status_unclear" in caplog.text
+    assert "answer read (voice stream): Asked, rejected: evidence_not_found" in caplog.text
+    assert PREMISES_ANSWER not in caplog.text and "mera apna" not in caplog.text
+
+
+def test_provider_error_is_logged_as_its_reason(client, llm, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    script(llm, LLMError("down"))
+    client.post(f"/api/session/{start(client)}/answer", json={"text": PREMISES_ANSWER})
+    assert "answer read (typed): ServiceUnavailable, rejected: provider_error" in caplog.text
+
+
+def test_the_stream_answers_with_the_final_transcript_not_a_partial(client, llm, realtime):
+    realtime.on_frame = {0: [partial("PARTIAL-ONLY papa")], 1: [partial("PARTIAL-ONLY papa ka")]}
+    voice = "Papa ka ghar hai, wahi dukan hai."
+    realtime.on_finish = [final(voice), StreamEvent("session.end")]
+    script(llm, {"value": SPOUSE, "evidence": "wahi dukaan hai", "status": "clear"})
+    got = stream_answer(client, start(client))
+    assert got[-1]["turn"]["heard"] == voice and got[-1]["turn"]["fact"] == "in_sez"
+    (request,) = llm.requests
+    sent = request.user_message.split("<<<ANSWER\n", 1)[1].split("\nANSWER>>>", 1)[0]
+    assert sent == voice and "PARTIAL-ONLY" not in request.user_message

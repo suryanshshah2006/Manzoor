@@ -5,6 +5,7 @@ Empty values in .env (e.g. "LLM_PROVIDER=") fall back to the defaults below.
 """
 
 from typing import Literal
+from urllib.parse import parse_qsl
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,6 +23,8 @@ class Settings(BaseSettings):
     sarvam_stt_model: str = DEFAULT_STT_MODEL  # saaras:v4
     sarvam_tts_model: str = DEFAULT_TTS_MODEL  # bulbul:v4-flash
     sarvam_tts_speaker: str = ""  # empty: the API's default voice
+    # Extra query parameters for the realtime WebSocket, as in a URL: "stream_type=x&a=b".
+    sarvam_stream_params: str = ""
     llm_api_key: SecretStr = SecretStr("")
     llm_provider: Literal["gemini", "fake"] = "fake"
     # 27 Dec 2026 live run (thinking LOW): gemini-3.5-flash-lite gave the correct 6A(iii)
@@ -34,6 +37,9 @@ class Settings(BaseSettings):
     @classmethod
     def _known_thinking_level(cls, value: str) -> str:
         return thinking_level_from_name(value).name  # ValueError -> clear ValidationError
+
+    def stream_params(self) -> dict[str, str]:
+        return dict(parse_qsl(self.sarvam_stream_params, strict_parsing=False))
 
 
 def get_settings() -> Settings:

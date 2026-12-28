@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from manzoor_api.web import MAX_AUDIO_BYTES, router
+from manzoor_api.web import MAX_AUDIO_BYTES, ManzoorError, router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 # Own scripts only; Google Fonts for type; audio from the page itself or blob: URLs it made
@@ -27,6 +27,16 @@ MAX_VOICE_BODY = MAX_AUDIO_BYTES + 64 * 1024
 
 app = FastAPI(title="Manzoor API", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(router)
+
+
+@app.exception_handler(ManzoorError)
+async def manzoor_error(request: Request, exc: ManzoorError) -> JSONResponse:
+    """Our own errors carry "source": "manzoor"; anything else is unexpected to the page."""
+    return JSONResponse(
+        {"detail": exc.detail, "source": "manzoor"},
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
 
 
 @app.middleware("http")
@@ -47,7 +57,10 @@ def _size_ok(request: Request) -> bool:
 
 
 def _too_large() -> JSONResponse:
-    return JSONResponse({"detail": "The recording is too large: at most 2 MB."}, status_code=413)
+    return JSONResponse(
+        {"detail": "The recording is too large: at most 2 MB.", "source": "manzoor"},
+        status_code=413,
+    )
 
 
 @app.get("/health")

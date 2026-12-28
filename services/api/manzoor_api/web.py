@@ -18,7 +18,18 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from manzoor_agents import (
@@ -31,11 +42,14 @@ from manzoor_agents import (
     ServiceUnavailable,
     draft_reply,
     read_notice,
+    rejection_reason,
     render_notice,
 )
 from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider
 from manzoor_api.sessions import Session, SessionStore
 from manzoor_api.settings import Settings, get_settings
+from manzoor_api.speech_cache import AudioCache
+from manzoor_api.voice_stream import BadFrame, Relay
 from manzoor_rules import JOURNEYS_DIR, Decision, Journey, Messages, Status, load_journey
 from manzoor_rules import load_messages as _load_messages
 from manzoor_speech import (
@@ -43,6 +57,8 @@ from manzoor_speech import (
     SUPPORTED_AUDIO_TYPES,
     TTS_OPTIONS,
     WAV_TYPES,
+    RealtimeSTT,
+    SarvamRealtimeSTT,
     SarvamSTT,
     SarvamTTS,
     SpeechError,
@@ -75,6 +91,12 @@ Lang = Literal["hi", "hi_deva", "en"]
 
 router = APIRouter(prefix="/api")
 _STORE = SessionStore()
+_AUDIO_CACHE = AudioCache()
+
+
+class ManzoorError(HTTPException):
+    """An error this API raises on purpose. main.py marks its JSON body "source": "manzoor",
+    so the page can tell our texts from a framework 404/405/500 and show the right one."""
 
 
 # ---- dependencies (overridden in tests) ----------------------------------------------------
@@ -92,20 +114,34 @@ def get_store() -> SessionStore:
 
 def get_llm(settings: Annotated[Settings, Depends(get_settings)]) -> LLMProvider:
     if settings.llm_provider != "gemini":
-        raise HTTPException(503, FAKE_PROVIDER)
+        raise ManzoorError(503, FAKE_PROVIDER)
     try:
         return GeminiProvider(
             settings.llm_api_key, settings.llm_model, thinking_level=settings.llm_thinking_level
         )
     except LLMError as exc:  # e.g. "LLM_API_KEY is not set"; never contains the key
-        raise HTTPException(503, f"Cannot use the LLM: {exc}") from None
+        raise ManzoorError(503, f"Cannot use the LLM: {exc}") from None
 
 
 def get_stt(settings: Annotated[Settings, Depends(get_settings)]) -> SpeechToText:
     try:
         return SarvamSTT(settings.sarvam_api_key, settings.sarvam_stt_model)
     except SpeechError as exc:  # "SARVAM_API_KEY is not set"; never contains the key
-        raise HTTPException(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
+        raise ManzoorError(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
+
+
+def get_realtime(settings: Annotated[Settings, Depends(get_settings)]) -> RealtimeSTT | None:
+    """None when speech is not set up: the voice stream then tells the browser to fall back."""
+    try:
+        return SarvamRealtimeSTT(
+            settings.sarvam_api_key, settings.sarvam_stt_model, settings.stream_params()
+        )
+    except SpeechError:
+        return None
+
+
+def get_audio_cache() -> AudioCache:
+    return _AUDIO_CACHE
 
 
 def get_tts(settings: Annotated[Settings, Depends(get_settings)]) -> TextToSpeech:
@@ -114,13 +150,15 @@ def get_tts(settings: Annotated[Settings, Depends(get_settings)]) -> TextToSpeec
             settings.sarvam_api_key, settings.sarvam_tts_model, settings.sarvam_tts_speaker
         )
     except SpeechError as exc:
-        raise HTTPException(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
+        raise ManzoorError(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
 
 
 Pack = Annotated[tuple[Journey, Messages], Depends(get_pack)]
 LLM = Annotated[LLMProvider, Depends(get_llm)]
 STT = Annotated[SpeechToText, Depends(get_stt)]
 TTS = Annotated[TextToSpeech, Depends(get_tts)]
+Realtime = Annotated[RealtimeSTT | None, Depends(get_realtime)]
+Cache = Annotated[AudioCache, Depends(get_audio_cache)]
 Store = Annotated[SessionStore, Depends(get_store)]
 
 
@@ -137,6 +175,8 @@ class TextIn(BaseModel):
 
 class SpeakIn(BaseModel):
     what: Literal["question", "result_summary"]
+    fact: str | None = None  # a question of this journey; default: the current question
+    reask: bool = False  # with fact: read the re-ask line first, as that bubble showed it
 
 
 # ---- endpoints -------------------------------------------------------------------------------
@@ -167,7 +207,7 @@ def answer(
     session = _live(store, session_id)
     _check_size(body.text, MAX_ANSWER_CHARS, "answer")
     with _busy(session):
-        result = _read_answer(session, body.text, pack, llm)
+        result = _read_answer(session, body.text, pack, llm, "typed")
     return _turn_view(result, pack[1], session.lang)
 
 
@@ -187,20 +227,20 @@ def voice_answer(
     kind = base_type(audio.content_type or "")
     try:
         if kind not in SUPPORTED_AUDIO_TYPES:
-            raise HTTPException(415, "Send WAV, WebM, OGG or MP3 audio.")
+            raise ManzoorError(415, "Send WAV, WebM, OGG or MP3 audio.")
         data = audio.file.read(MAX_AUDIO_BYTES + 1)
     finally:
         audio.file.close()  # a spooled temporary file is deleted on close
     if len(data) > MAX_AUDIO_BYTES:
-        raise HTTPException(413, "The recording is too large: at most 2 MB.")
+        raise ManzoorError(413, "The recording is too large: at most 2 MB.")
     seconds = duration_s
     if kind in WAV_TYPES:
         try:
             seconds = wav_seconds(data)
         except ValueError:
-            raise HTTPException(400, "Could not read the WAV recording.") from None
+            raise ManzoorError(400, "Could not read the WAV recording.") from None
     if seconds > MAX_AUDIO_SECONDS:
-        raise HTTPException(413, f"The recording is too long: at most {MAX_AUDIO_SECONDS:g} s.")
+        raise ManzoorError(413, f"The recording is too long: at most {MAX_AUDIO_SECONDS:g} s.")
     _, messages = pack
     with _busy(session):
         _require_question(session)  # before paying for speech-to-text
@@ -214,23 +254,133 @@ def voice_answer(
         finally:
             del data  # the audio is not needed after this request
         _check_size(heard, MAX_ANSWER_CHARS, "answer")
-        result = _read_answer(session, heard, pack, llm)  # the same path as typed text
+        result = _read_answer(session, heard, pack, llm, "voice upload")  # as typed text
     return {**_turn_view(result, messages, session.lang), "heard": heard}
 
 
 @router.post("/session/{session_id}/speak")
-def speak(session_id: str, body: SpeakIn, pack: Pack, tts: TTS, store: Store) -> Response:
+def speak(
+    session_id: str, body: SpeakIn, pack: Pack, tts: TTS, cache: Cache, store: Store
+) -> Response:
+    """WAV of a messages.yaml text. The same text is synthesised once: later plays (any
+    session) come from the in-memory cache and never call Sarvam again."""
     session = _live(store, session_id)
     text_lang, language_code = TTS_OPTIONS[session.lang]
-    text = spoken_text(session.turn, body.what, pack[1], text_lang)
-    try:
-        audio = tts.speak(text, language_code)
-    except SpeechError as exc:
-        log.warning("text-to-speech failed: %s", exc)
-        unavailable = getattr(pack[1].system["service_unavailable"], session.lang)
-        raise HTTPException(503, unavailable) from None
-    log.info("spoke %s: %d characters", body.what, len(text))
+    turn = session.turn
+    if body.what == "question" and body.fact is not None:
+        if body.fact not in pack[1].questions:
+            raise ManzoorError(422, "Unknown question.")
+        turn = Asked(body.fact, "", "reask" if body.reask else None, {})
+    text = spoken_text(turn, body.what, pack[1], text_lang)
+    key = AudioCache.key(language_code, text)
+    audio = cache.get(key)
+    if audio is None:
+        try:
+            audio = tts.speak(text, language_code)
+        except SpeechError as exc:
+            log.warning("text-to-speech failed: %s", exc)
+            unavailable = getattr(pack[1].system["service_unavailable"], session.lang)
+            raise ManzoorError(503, unavailable) from None
+        cache.put(key, audio)
+        log.info("spoke %s: %d characters", body.what, len(text))
+    else:
+        log.info("spoke %s: %d characters (cached)", body.what, len(text))
     return Response(audio, media_type="audio/wav")
+
+
+@router.websocket("/session/{session_id}/voice-stream")
+async def voice_stream(
+    websocket: WebSocket,
+    session_id: str,
+    pack: Pack,
+    llm: LLM,
+    realtime: Realtime,
+    store: Store,
+) -> None:
+    """Live transcription, then the same answer path as typed text. Every outcome is one
+    JSON message before the server closes: {"type": "turn", "turn": {...}}, {"type":
+    "fallback"} (upload the recording instead) or {"type": "error", "status", "detail"}.
+    Without a usable LLM the handshake is refused (HTTP 503): the page then falls back to
+    uploading, and the upload answers with the same 503 text."""
+    await websocket.accept()
+    session = store.get(session_id)
+    if session is None:
+        await _ws_end(websocket, {"type": "error", "status": 404, "detail": _EXPIRED})
+        return
+    if not session.lock.acquire(blocking=False):
+        await _ws_end(websocket, {"type": "error", "status": 409, "detail": _BUSY})
+        return
+    try:
+        await _stream_answer(websocket, session, pack, llm, realtime)
+    except WebSocketDisconnect:
+        log.info("voice stream: the browser left")
+    finally:
+        session.lock.release()
+
+
+async def _stream_answer(
+    websocket: WebSocket,
+    session: Session,
+    pack: tuple[Journey, Messages],
+    llm: LLMProvider,
+    realtime: RealtimeSTT | None,
+) -> None:
+    if not isinstance(session.turn, Asked):
+        await _ws_end(websocket, {"type": "error", "status": 409, "detail": _ENDED})
+        return
+    if realtime is None:
+        log.warning("voice stream: speech is not set up, browser falls back to upload")
+        await _ws_end(websocket, {"type": "fallback"})
+        return
+    language_code, mode = STT_OPTIONS[session.lang]
+    try:
+        stream = await realtime.open(language_code, mode)
+    except SpeechError as exc:
+        log.warning("voice stream could not open: %s", exc)
+        await _ws_end(websocket, {"type": "fallback"})
+        return
+    relay = Relay(websocket, stream)
+    try:
+        try:
+            heard = await relay.run()
+        except SpeechError as exc:
+            log.warning("voice stream failed, browser falls back to upload: %s", exc)
+            await _ws_end(websocket, {"type": "fallback"})
+            return
+        except BadFrame as exc:
+            log.warning("voice stream: bad frame from the browser: %s", exc)
+            await _ws_end(websocket, {"type": "error", "status": 400, "detail": str(exc)}, 1003)
+            return
+        if len(heard) > MAX_ANSWER_CHARS:
+            detail = f"The answer is too long: at most {MAX_ANSWER_CHARS:,} characters."
+            await _ws_end(websocket, {"type": "error", "status": 413, "detail": detail})
+            return
+        result = await run_in_threadpool(_read_answer, session, heard, pack, llm, "voice stream")
+        turn = {**_turn_view(result, pack[1], session.lang), "heard": heard}
+        await _ws_end(websocket, {"type": "turn", "turn": turn})
+    finally:
+        await stream.close()  # code 1000: Sarvam leaves closing the session to us
+        _log_stream(relay, stream)
+
+
+def _log_stream(relay: Relay, stream: Any) -> None:
+    """Numbers only: never audio or text."""
+    billed = stream.billed_seconds
+    log.info(
+        "voice stream: sent %.1f s, billed %s, %d final(s)%s",
+        relay.sent_bytes / 32_000,
+        "unknown" if billed is None else f"{billed:.1f} s",
+        len(relay.finals),
+        f", non-fatal errors {relay.warnings}" if relay.warnings else "",
+    )
+
+
+async def _ws_end(websocket: WebSocket, message: dict[str, Any], code: int = 1000) -> None:
+    try:
+        await websocket.send_json(message)
+        await websocket.close(code)
+    except (WebSocketDisconnect, RuntimeError):
+        pass  # the browser has already gone
 
 
 @router.post("/session/{session_id}/notice")
@@ -247,7 +397,7 @@ def notice(
     with _busy(session):
         turn = session.turn
         if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
-            raise HTTPException(
+            raise ManzoorError(
                 409, "Answer the questions first: a notice is checked against a decided pathway."
             )
         result = read_notice(body.text, turn.result, llm, messages, session.lang)
@@ -269,21 +419,29 @@ def sample_notice() -> dict[str, str]:
 # ---- helpers ---------------------------------------------------------------------------------
 
 
+_EXPIRED = "Unknown or expired session. Start a new one."
+_ENDED = "This conversation has ended. Start a new one."
+_BUSY = "Still working on the previous request."
+
+
 def _live(store: SessionStore, session_id: str) -> Session:
     session = store.get(session_id)
     if session is None:
-        raise HTTPException(404, "Unknown or expired session. Start a new one.")
+        raise ManzoorError(404, _EXPIRED)
     return session
 
 
 def _require_question(session: Session) -> Asked:
     if not isinstance(session.turn, Asked):
-        raise HTTPException(409, "This conversation has ended. Start a new one.")
+        raise ManzoorError(409, _ENDED)
     return session.turn
 
 
-def _read_answer(session: Session, text: str, pack: tuple[Journey, Messages], llm: LLMProvider):
-    """Read one answer (typed or transcribed) into the session. Call holding its lock."""
+def _read_answer(
+    session: Session, text: str, pack: tuple[Journey, Messages], llm: LLMProvider, via: str
+):
+    """Read one answer (typed or transcribed) into the session. Call holding its lock.
+    The log line names the way in and, for a rejected answer, the reason code: never text."""
     journey, messages = pack
     asked = _require_question(session)
     result = IntakeAgent(journey, messages, llm, session.lang).answer(asked, text)
@@ -291,7 +449,9 @@ def _read_answer(session: Session, text: str, pack: tuple[Journey, Messages], ll
         log.warning("LLM provider failed while reading an answer: %s", result.error)
     else:
         session.turn = result
-    log.info("answer read: %s", _kind(result))
+    reason = rejection_reason(result)
+    rejected = "" if reason is None else f", rejected: {reason}"
+    log.info("answer read (%s): %s%s", via, _kind(result), rejected)
     return result
 
 
@@ -300,27 +460,27 @@ def spoken_text(turn: object, what: str, messages: Messages, lang: str) -> str:
     nothing of that kind to read now."""
     if what == "question":
         if not isinstance(turn, Asked):
-            raise HTTPException(409, "There is no question to read out now.")
+            raise ManzoorError(409, "There is no question to read out now.")
         question = getattr(messages.questions[turn.fact].text, lang)
         if turn.reask is None:
             return question
         return f"{getattr(messages.system['reask'], lang)}\n{question}"
     if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
-        raise HTTPException(409, "There is no result to read out yet.")
+        raise ManzoorError(409, "There is no result to read out yet.")
     names = [
         getattr(messages.notice.documents[item.requirement_id], lang)
         for item in turn.explanations
         if item.status is Status.CONFIRMED
     ]
     if not names:
-        raise HTTPException(409, "There is nothing to upload, so nothing to read out.")
+        raise ManzoorError(409, "There is nothing to upload, so nothing to read out.")
     title = getattr(messages.speech["upload_title"], lang).format(n=len(names))
     return "\n".join([title, *names])
 
 
 def _check_size(text: str, limit: int, what: str) -> None:
     if len(text) > limit:
-        raise HTTPException(413, f"The {what} is too long: at most {limit:,} characters.")
+        raise ManzoorError(413, f"The {what} is too long: at most {limit:,} characters.")
 
 
 class _busy:
@@ -331,7 +491,7 @@ class _busy:
 
     def __enter__(self) -> None:
         if not self.session.lock.acquire(blocking=False):
-            raise HTTPException(409, "Still working on the previous request.")
+            raise ManzoorError(409, _BUSY)
 
     def __exit__(self, *exc: object) -> None:
         self.session.lock.release()
@@ -343,7 +503,12 @@ def _kind(result: object) -> str:
 
 def _turn_view(turn: object, messages: Messages, lang: str) -> dict[str, Any]:
     if isinstance(turn, Asked):
-        return {"type": "question", "question": turn.question, "reask": turn.reask}
+        return {
+            "type": "question",
+            "fact": turn.fact,
+            "question": turn.question,
+            "reask": turn.reask,
+        }
     if isinstance(turn, Escalation):
         return {"type": "escalation", "text": turn.text}
     if isinstance(turn, ServiceUnavailable):

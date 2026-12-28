@@ -85,6 +85,7 @@ class Escalation:
     facts: Mapping[str, FactValue]
     text: str
     reason: str = ESCALATION_REASON
+    rejected: str | None = None  # why the last answer was not accepted (a REJECTIONS code)
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,9 @@ class Asked:
     IntakeAgent.answer(this, answer). Holds everything needed to continue, so a turn-based
     caller (the web API) can keep it between requests.
     failed_tries: failed tries on this fact so far (including ones before a resume).
-    answers: the user's rejected answers on this fact in this conversation."""
+    answers: the user's rejected answers on this fact in this conversation.
+    rejected: on a re-ask, why the last answer was not accepted (a REJECTIONS code, never
+    text from the answer), for the server log."""
 
     fact: str
     question: str  # the plain question, in the chosen language
@@ -117,6 +120,7 @@ class Asked:
     facts: Mapping[str, FactValue]
     failed_tries: int = 0
     answers: tuple[str, ...] = ()
+    rejected: str | None = None
 
     @property
     def text(self) -> str:
@@ -149,17 +153,87 @@ def extraction_schema(fact: Fact) -> dict[str, Any]:
     }
 
 
-def _normalise(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).lower().split())
+# Why an answer was not accepted. Logged as the code only, never the answer's text.
+EMPTY = "empty"  # blank answer: asked again, not a try
+PROVIDER_ERROR = "provider_error"  # the LLM failed: ServiceUnavailable, not a try
+STATUS_UNCLEAR = "status_unclear"
+VALUE_NOT_ALLOWED = "value_not_allowed"
+EVIDENCE_NOT_FOUND = "evidence_not_found"
+VALIDATE_FAILED = "validate_failed"
+REJECTIONS = (
+    EMPTY,
+    PROVIDER_ERROR,
+    STATUS_UNCLEAR,
+    VALUE_NOT_ALLOWED,
+    EVIDENCE_NOT_FOUND,
+    VALIDATE_FAILED,
+)
+
+
+def rejection_reason(turn: object) -> str | None:
+    """Why the answer behind this turn was not accepted (a REJECTIONS code), else None."""
+    if isinstance(turn, ServiceUnavailable):
+        return PROVIDER_ERROR
+    if isinstance(turn, Asked | Escalation):
+        return turn.rejected
+    return None
+
+
+_NUKTA = "\u093c"
+FUZZY_MIN_LETTERS = 4  # tokens this long may differ by one edit (dukan / dukaan)
+MIN_EVIDENCE_LETTERS = 3  # at least one evidence token must be this long
+
+
+def _tokens(text: str) -> list[str]:
+    """NFC, lowercase, punctuation (Latin, danda, ...) to spaces, nukta dropped, split.
+    NFC decomposes the precomposed nukta letters (ज़ U+095B -> ज + ़), so one nukta to drop."""
+    text = unicodedata.normalize("NFC", text).lower().replace(_NUKTA, "")
+    kept = (" " if unicodedata.category(c).startswith("P") else c for c in text)
+    return "".join(kept).split()
+
+
+def _within_one_edit(a: str, b: str) -> bool:
+    """True if a and b differ by at most one insertion, deletion or substitution."""
+    if len(a) > len(b):
+        a, b = b, a
+    if len(b) - len(a) > 1:
+        return False
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    if len(a) == len(b):
+        return a[i + 1 :] == b[i + 1 :]
+    return a[i:] == b[i + 1 :]
+
+
+def _token_matches(said: str, evidence: str) -> bool:
+    if said == evidence:
+        return True
+    short = min(len(said), len(evidence))
+    return short >= FUZZY_MIN_LETTERS and _within_one_edit(said, evidence)
 
 
 def evidence_found(evidence: str, answer: str) -> bool:
-    """Evidence must be non-empty and appear in the answer (lowercased, spaces collapsed)."""
-    needle = _normalise(evidence)
-    return bool(needle) and needle in _normalise(answer)
+    """The evidence must be words the person said: after _tokens on both texts, the
+    evidence tokens appear in the answer as one run in the same order, each token equal or
+    (both 4+ letters) one edit apart, and at least one evidence token has 3+ letters.
+    Evidence equal to the whole cleaned answer is accepted at any length ("No." / "ना")."""
+    needle, said = _tokens(evidence), _tokens(answer)
+    if needle and needle == said:
+        return True
+    if not any(len(token) >= MIN_EVIDENCE_LETTERS for token in needle):
+        return False
+    return any(
+        all(_token_matches(s, e) for s, e in zip(said[start:], needle, strict=False))
+        for start in range(len(said) - len(needle) + 1)
+    )
 
 
-_REJECTED = object()  # the answer could not be read safely: counts as a try
+@dataclass(frozen=True)
+class _Rejected:
+    """The answer could not be read safely: counts as a try."""
+
+    reason: str
 
 
 class IntakeAgent:
@@ -211,7 +285,7 @@ class IntakeAgent:
     def answer(self, asked: Asked, answer: str) -> Turn:
         """One answer to `asked`: the next question (or the same one again), or the end."""
         if not answer.strip():  # just pressed Enter: ask again, no LLM call, no try
-            return replace(asked, reask=self._system("reask"))
+            return replace(asked, reask=self._system("reask"), rejected=EMPTY)
         fact = self.journey.facts[asked.fact]
         known = dict(asked.facts)
         value = self._extract(fact, asked.question, answer, known)
@@ -223,16 +297,24 @@ class IntakeAgent:
                 self._system("service_unavailable"),
                 f"{type(value).__name__}: {value}",
             )
-        if value is not _REJECTED:
+        if not isinstance(value, _Rejected):
             known[fact.name] = value
             return self.start(known)
         answers = (*asked.answers, answer)
         if asked.failed_tries + 1 >= MAX_TRIES:
             return Escalation(
-                fact.name, answers, MappingProxyType(known), self._system("escalation")
+                fact.name,
+                answers,
+                MappingProxyType(known),
+                self._system("escalation"),
+                rejected=value.reason,
             )
         return replace(
-            asked, reask=self._system("reask"), failed_tries=asked.failed_tries + 1, answers=answers
+            asked,
+            reask=self._system("reask"),
+            failed_tries=asked.failed_tries + 1,
+            answers=answers,
+            rejected=value.reason,
         )
 
     def _system(self, key: str) -> str:
@@ -267,16 +349,17 @@ class IntakeAgent:
         except LLMError as exc:  # not the user's fault: reported, not counted as a try
             return exc
         if data.get("status") != "clear":
-            return _REJECTED
+            return _Rejected(STATUS_UNCLEAR)
         value, evidence = data.get("value"), data.get("evidence")
-        if value is None or not isinstance(evidence, str):
-            return _REJECTED
+        # bool is an int subclass: compare types too, so 1 is not True
+        if not any(type(value) is type(v) and value == v for v in allowed_values(fact)):
+            return _Rejected(VALUE_NOT_ALLOWED)
         try:
-            validate_facts({**known, fact.name: value}, self.journey)  # allowed value + type
+            validate_facts({**known, fact.name: value}, self.journey)
         except InvalidFactsError:
-            return _REJECTED
-        if not evidence_found(evidence, answer):
-            return _REJECTED
+            return _Rejected(VALIDATE_FAILED)
+        if not isinstance(evidence, str) or not evidence_found(evidence, answer):
+            return _Rejected(EVIDENCE_NOT_FOUND)
         return value
 
     def _explain(self, result: Decision | Conflict) -> tuple[ExplainedRequirement, ...]:

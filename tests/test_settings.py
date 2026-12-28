@@ -19,6 +19,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "SARVAM_STT_MODEL",
         "SARVAM_TTS_MODEL",
         "SARVAM_TTS_SPEAKER",
+        "SARVAM_STREAM_PARAMS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -103,3 +104,9 @@ def test_env_example_lists_every_setting() -> None:
     example = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
     names = {line.split("=")[0] for line in example.splitlines() if "=" in line and line[0] != "#"}
     assert names == {name.upper() for name in Settings.model_fields}
+
+
+def test_stream_params_are_parsed_url_style(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).stream_params() == {}
+    monkeypatch.setenv("SARVAM_STREAM_PARAMS", "stream_type=test&vad=1")
+    assert Settings(_env_file=None).stream_params() == {"stream_type": "test", "vad": "1"}

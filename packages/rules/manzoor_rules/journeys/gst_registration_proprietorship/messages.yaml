@@ -407,8 +407,8 @@ explanations:
   # ---- sez_government_documents
   sez_government_documents.vi.required:
     cite: "CBIC Instruction 03/2025, para 6A(vi)"
-    hi: "Aapki jagah SEZ mein hai ya aap SEZ developer hain, isliye Bharat Sarkar ke jaari kiye zaroori documents/certificates bhi upload karein."
-    hi_deva: "आपकी जगह SEZ में है या आप SEZ डेवलपर हैं, इसलिए भारत सरकार के जारी किए ज़रूरी दस्तावेज़/सर्टिफ़िकेट भी अपलोड करें।"
+    hi: "Aapki jagah SEZ mein hai ya aap SEZ developer hain, isliye Bharat Sarkar ke jaari kiye zaroori documents ya certificates bhi upload karein."
+    hi_deva: "आपकी जगह SEZ में है या आप SEZ डेवलपर हैं, इसलिए भारत सरकार के जारी किए ज़रूरी दस्तावेज़ या सर्टिफ़िकेट भी अपलोड करें।"
     en: "Your place is in an SEZ, or you are an SEZ developer, so also upload the necessary documents or certificates issued by the Government of India."
   sez_government_documents.vi.not_on_this_pathway:
     cite: "CBIC Instruction 03/2025, para 6A(vi)"

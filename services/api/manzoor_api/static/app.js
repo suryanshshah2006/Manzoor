@@ -27,7 +27,10 @@ const UI = {
     ca: "CA",
     footer: "Sirf banaaye hue jawaab. Asli PAN, Aadhaar, GSTIN ya phone number nahi.",
     expired: "Yeh session khatam ho gaya. Phir se shuru karein.",
-    failed: "Server se jawaab nahi mila. Thodi der baad phir koshish karein.",
+    unavailable: "Abhi system mein dikkat hai. Thodi der baad phir koshish karein.",
+    pause: "Rokein",
+    seek: "Kahan se sunein",
+    speed: "Raftaar",
     voice: "Bolkar jawaab dein",
     voiceStop: "Rokein aur bhejein",
     youSaid: "Aapne kaha: {text}",
@@ -67,7 +70,10 @@ const UI = {
     ca: "CA",
     footer: "सिर्फ़ बनाए हुए जवाब। असली PAN, आधार, GSTIN या फ़ोन नंबर नहीं।",
     expired: "यह सेशन ख़त्म हो गया। फिर से शुरू करें।",
-    failed: "सर्वर से जवाब नहीं मिला। थोड़ी देर बाद फिर कोशिश करें।",
+    unavailable: "अभी सिस्टम में दिक़्क़त है। थोड़ी देर बाद फिर कोशिश करें।",
+    pause: "रोकें",
+    seek: "कहाँ से सुनें",
+    speed: "रफ़्तार",
     voice: "बोलकर जवाब दें",
     voiceStop: "रोकें और भेजें",
     youSaid: "आपने कहा: {text}",
@@ -107,7 +113,10 @@ const UI = {
     ca: "CA",
     footer: "Made-up answers only. No real PAN, Aadhaar, GSTIN or phone numbers.",
     expired: "This session has ended. Start again.",
-    failed: "No answer from the server. Please try again in a little while.",
+    unavailable: "The system has a problem right now. Please try again in a little while.",
+    pause: "Pause",
+    seek: "Position",
+    speed: "Speed",
     voice: "Answer by voice",
     voiceStop: "Stop and send",
     youSaid: "You said: {text}",
@@ -185,18 +194,28 @@ function requestOptions(body) {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
+// Our own errors say "source": "manzoor". Anything else (no answer, not JSON, a framework
+// 404/405/5xx) shows the service_unavailable text; the status goes to the console only.
 async function api(path, body) {
-  const options = requestOptions(body);
   let response;
   try {
-    response = await fetch(path, options);
+    response = await fetch(path, requestOptions(body));
   } catch {
-    throw new ApiError(0, t("failed"));
+    console.warn(`Manzoor API: no answer from ${path}`);
+    throw new ApiError(0, t("unavailable"));
   }
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(() => null);
+  const ours = data !== null && data.source === "manzoor" && typeof data.detail === "string";
   if (!response.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : t("failed");
-    throw new ApiError(response.status, response.status === 404 ? t("expired") : detail);
+    if (!ours) {
+      console.warn(`Manzoor API: HTTP ${response.status} from ${path}`);
+      throw new ApiError(response.status, t("unavailable"));
+    }
+    throw new ApiError(response.status, response.status === 404 ? t("expired") : data.detail);
+  }
+  if (data === null) {
+    console.warn(`Manzoor API: a reply from ${path} that is not JSON`);
+    throw new ApiError(response.status, t("unavailable"));
   }
   return data;
 }
@@ -218,12 +237,11 @@ function setBusy(busy) {
   state.busy = busy;
   $("answer").disabled = busy;
   $("answer-form").querySelector("button[type=submit]").disabled = busy;
-  if (!recorder.active) $("voice").disabled = busy;
+  if (!capture.active) $("voice").disabled = busy;
 }
 
 function endConversation() {
   cancelRecording();
-  dropQuestionPlayButtons();
   $("answer-form").hidden = true;
   $("restart-row").hidden = false;
 }
@@ -231,7 +249,6 @@ function endConversation() {
 // No more questions: the answer box and Send button go; one line says where to look.
 function answersDone() {
   cancelRecording();
-  dropQuestionPlayButtons();
   $("answer-form").hidden = true;
   $("answered").hidden = false;
 }
@@ -255,10 +272,10 @@ function trackHeaderHeight() {
 function showTurn(turn) {
   if (turn.type === "question") {
     const reask = turn.reask ? el("span", { class: "reask" }, turn.reask) : null;
-    dropQuestionPlayButtons(); // only the current question can be read out
-    bubble("bot", reask, turn.question, playButton("question"));
+    const voice = player({ what: "question", fact: turn.fact, reask: Boolean(turn.reask) });
+    bubble("bot", reask, turn.question, voice.node);
     $("answer").focus();
-    if (state.autoplay) playSpeech("question");
+    if (state.autoplay) voice.play();
   } else if (turn.type === "escalation") {
     bubble("note", turn.text);
     answersDone();
@@ -343,14 +360,10 @@ function itemList(items) {
 
 function showDecision(decision) {
   const cards = [];
-  if (decision.upload.length) {
-    const head = el(
-      "div",
-      { class: "card-head" },
-      el("h3", {}, t("upload").replace("{n}", decision.upload.length)),
-      playButton("result_summary"),
-    );
-    cards.push(el("section", { class: "card green" }, head, itemList(decision.upload)));
+  const summary = decision.upload.length ? player({ what: "result_summary" }) : null;
+  if (summary) {
+    const title = el("h3", {}, t("upload").replace("{n}", decision.upload.length));
+    cards.push(el("section", { class: "card green" }, title, summary.node, itemList(decision.upload)));
   }
   if (decision.ask_ca.length) {
     cards.push(el("section", { class: "card gold" }, el("h3", {}, t("askCa")), itemList(decision.ask_ca)));
@@ -368,19 +381,40 @@ function showDecision(decision) {
   $("result-cards").replaceChildren(...cards);
   $("result").hidden = false;
   if (decision.kind === "DECISION") $("notice").hidden = false;
-  if (state.autoplay && decision.upload.length) playSpeech("result_summary");
+  if (state.autoplay && summary) summary.play();
 }
 
 // ---- voice ------------------------------------------------------------------------------
-// Audio goes to our own API only. Nothing is kept: the recording is dropped once it is sent,
-// and spoken audio is a blob: URL that is revoked when it ends.
+// Live: an AudioWorklet turns the microphone into 16 kHz PCM16 frames (~100 ms each), sent
+// over a WebSocket to our own server, which relays them to Sarvam; partial text shows as it
+// comes. The page keeps its own copy of those frames: if the WebSocket fails at any point,
+// that copy is uploaded as a WAV to /voice-answer instead. Browsers without AudioWorklet
+// record with MediaRecorder and upload. Nothing is kept once the answer is sent.
 
-const recorder = { active: false, media: null, stream: null, chunks: [], started: 0, timer: null, cancelled: false };
-let speech = null; // { audio, url } of what is playing now
+const STREAM_RATE = 16000;
+const MAX_STREAM_BYTES = MAX_RECORDING_S * STREAM_RATE * 2;
+const AUTO_STOP_MS = 1500; // after the server reports that the speech has ended
+const FINAL_TIMEOUT_MS = 15000; // after stop: no transcript by then -> upload instead
+const SILENCE_CHECK_MS = 2000; // live capture this long with no sound -> record instead
+const SILENT_RMS = 1e-4; // about -80 dBFS: below a real microphone's noise floor
+const RESUME_WAIT_MS = 1000; // how long to wait for the AudioContext to start running
+
+// Debug only: states, counts and levels. Never audio, partials or transcripts.
+function voiceDebug(what, details) {
+  console.debug(`Manzoor voice: ${what}`, details ?? "");
+}
+
+const capture = { active: false };
 
 function recordingType() {
   if (!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder)) return null;
   return RECORDING_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) || null;
+}
+
+function voiceSupport() {
+  if (!navigator.mediaDevices?.getUserMedia) return null;
+  if (window.AudioContext && window.AudioWorkletNode) return "stream";
+  return recordingType() ? "record" : null;
 }
 
 // No microphone, no support or permission denied: the voice button just goes away.
@@ -394,126 +428,491 @@ function clock(seconds) {
 }
 
 function showRecording(active) {
-  recorder.active = active;
   $("voice").setAttribute("aria-pressed", String(active));
   $("voice").textContent = t(active ? "voiceStop" : "voice");
   $("voice-timer").hidden = !active;
+  $("voice-level").hidden = !active;
   $("voice-timer").textContent = `0:00 / ${clock(MAX_RECORDING_S)}`;
+  $("voice-level").firstElementChild.style.width = "0%";
 }
 
 async function toggleRecording() {
-  if (recorder.active) {
-    stopRecording();
+  if (capture.active) {
+    stopCapture();
     return;
   }
   if (state.busy || !state.sessionId) return;
-  const type = recordingType();
-  if (!type) {
+  let kind = voiceSupport();
+  if (!kind) {
     hideVoice();
     return;
+  }
+  // Created and resumed here, before any await, while the click still counts as the
+  // user's gesture: an AudioContext made later may stay "suspended" and never run the
+  // worklet, which then sends nothing at all.
+  let ctx = null;
+  let resumed = null;
+  if (kind === "stream") {
+    try {
+      ctx = new AudioContext();
+      resumed = ctx.resume();
+    } catch {
+      kind = recordingType() ? "record" : null;
+    }
   }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
   } catch {
+    ctx?.close().catch(() => {});
     hideVoice();
     return;
   }
   stopSpeech();
-  const media = new MediaRecorder(stream, { mimeType: type });
-  Object.assign(recorder, { media, stream, chunks: [], started: performance.now(), cancelled: false });
-  media.addEventListener("dataavailable", (event) => {
-    if (event.data.size) recorder.chunks.push(event.data);
+  Object.assign(capture, {
+    active: true, kind, stream, ctx: null, media: null, chunks: [], bytes: 0,
+    started: performance.now(), recordFrom: null, ws: null, live: false, stopped: false,
+    done: false, cancelled: false, autoStop: null, finalTimer: null, silenceCheck: null,
+    partial: null, wait: null, frames: 0, sent: 0, levelSum: 0, levelMax: 0, secondSum: 0,
   });
-  media.addEventListener("stop", finishRecording);
-  media.start();
+  if (kind === "stream") {
+    try {
+      await startWorklet(stream, ctx, resumed);
+    } catch (error) {
+      console.warn(`Manzoor voice: AudioWorklet failed (${error?.name}), recording instead`);
+      capture.ctx?.close().catch(() => {});
+      capture.ctx = null;
+      kind = recordingType() ? "record" : null;
+      capture.kind = kind;
+    }
+  }
+  if (!kind) {
+    endCapture();
+    hideVoice();
+    return;
+  }
+  if (kind === "record") {
+    startMediaRecorder(stream);
+  } else {
+    openStream();
+    capture.silenceCheck = setTimeout(checkSilence, SILENCE_CHECK_MS);
+  }
   showRecording(true);
-  recorder.timer = setInterval(() => {
-    const elapsed = (performance.now() - recorder.started) / 1000;
+  capture.timer = setInterval(() => {
+    const elapsed = (performance.now() - capture.started) / 1000;
     $("voice-timer").textContent = `${clock(elapsed)} / ${clock(MAX_RECORDING_S)}`;
-    if (elapsed >= MAX_RECORDING_S - 0.3) stopRecording(); // stay inside the API's limit
+    if (elapsed >= MAX_RECORDING_S - 0.3) stopCapture(); // stay inside the API's limit
   }, 200);
 }
 
-function stopRecording() {
-  clearInterval(recorder.timer);
-  if (recorder.media && recorder.media.state !== "inactive") recorder.media.stop();
+function settle(promise, ms) {
+  return Promise.race([promise, new Promise((done) => setTimeout(done, ms))]).catch(() => {});
 }
 
-function cancelRecording() {
-  if (!recorder.active) return;
-  recorder.cancelled = true;
-  stopRecording();
+// microphone -> worklet -> gain 0 -> speakers: the graph reaches the destination, so the
+// browser runs the worklet, and the gain keeps the user from hearing themselves.
+async function startWorklet(stream, ctx, resumed) {
+  capture.ctx = ctx;
+  await settle(resumed, RESUME_WAIT_MS);
+  await ctx.audioWorklet.addModule("/pcm-worklet.js");
+  const node = new AudioWorkletNode(ctx, "pcm-capture", { processorOptions: { targetRate: STREAM_RATE } });
+  node.port.onmessage = (event) => onFrame(event.data);
+  node.onprocessorerror = () => switchToRecorder("worklet error");
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  ctx.createMediaStreamSource(stream).connect(node);
+  node.connect(mute).connect(ctx.destination);
+  if (ctx.state !== "running") await settle(ctx.resume(), RESUME_WAIT_MS);
+  voiceDebug("audio context", { state: ctx.state, sampleRate: ctx.sampleRate });
 }
 
-async function finishRecording() {
-  const seconds = Math.min((performance.now() - recorder.started) / 1000, MAX_RECORDING_S);
-  for (const track of recorder.stream.getTracks()) track.stop(); // the mic light goes off
-  const type = recorder.media.mimeType || RECORDING_TYPES[0];
-  const blob = new Blob(recorder.chunks, { type });
-  recorder.chunks = [];
-  showRecording(false);
-  if (recorder.cancelled || !blob.size || !state.sessionId) return;
-  const form = new FormData();
-  form.append("audio", blob, type.includes("ogg") ? "answer.ogg" : "answer.webm");
-  form.append("duration_s", seconds.toFixed(2));
-  setBusy(true);
-  const wait = waiting();
-  try {
-    const turn = await api(`/api/session/${state.sessionId}/voice-answer`, form);
-    wait.remove();
-    setBusy(false);
-    if (turn.heard) bubble("me", t("youSaid").replace("{text}", turn.heard));
-    showTurn(turn);
-  } catch (error) {
-    wait.remove();
-    setBusy(false);
-    bubble("note", error.message);
-    if (error.status === 404 || error.status === 409) endConversation();
+function onFrame({ pcm, level }) {
+  if (!capture.active || capture.kind !== "stream") return;
+  if (capture.bytes + pcm.byteLength > MAX_STREAM_BYTES) {
+    stopCapture();
+    return;
+  }
+  capture.chunks.push(pcm);
+  capture.bytes += pcm.byteLength;
+  capture.frames += 1;
+  capture.levelSum += level;
+  capture.levelMax = Math.max(capture.levelMax, level);
+  capture.secondSum += level;
+  if (capture.frames % 10 === 0) { // 10 frames of 100 ms: once a second
+    voiceDebug("level", { second: capture.frames / 10, avgRms: (capture.secondSum / 10).toFixed(5), sent: capture.sent });
+    capture.secondSum = 0;
+  }
+  $("voice-level").firstElementChild.style.width = `${Math.min(100, Math.round(level * 400))}%`;
+  if (capture.live && capture.ws.readyState === WebSocket.OPEN) {
+    capture.ws.send(pcm);
+    capture.sent += 1;
   }
 }
 
-function playButton(what) {
-  const button = el("button", { type: "button", class: "play", "aria-label": t("play"), title: t("play"), "data-what": what }, "\u25B6");
-  button.addEventListener("click", () => playSpeech(what, button));
-  return button;
+function levels() {
+  const avgRms = capture.frames ? capture.levelSum / capture.frames : 0;
+  return { frames: capture.frames, sent: capture.sent, avgRms: avgRms.toFixed(5), maxRms: capture.levelMax.toFixed(5) };
 }
 
-function dropQuestionPlayButtons() {
-  for (const button of $("log").querySelectorAll('.play[data-what="question"]')) button.remove();
+// 2 s of live capture and no sound at all (or no frames: the worklet is not running).
+// Nothing is shown to the user: this answer is quietly recorded with MediaRecorder instead.
+function checkSilence() {
+  capture.silenceCheck = null;
+  if (!capture.active || capture.kind !== "stream") return;
+  voiceDebug("after 2 s", { state: capture.ctx?.state, ...levels() });
+  if (capture.levelMax < SILENT_RMS) switchToRecorder(capture.frames ? "silent input" : "no frames");
 }
 
-function stopSpeech() {
-  if (!speech) return;
-  speech.audio.pause();
-  URL.revokeObjectURL(speech.url);
-  speech = null;
+function switchToRecorder(reason) {
+  if (!capture.active || capture.kind !== "stream" || !recordingType()) return;
+  voiceDebug(`switching to MediaRecorder: ${reason}`, levels());
+  clearTimeout(capture.silenceCheck);
+  clearTimeout(capture.autoStop);
+  if (capture.ws) {
+    capture.ws.onclose = null;
+    capture.ws.close();
+  }
+  Object.assign(capture, { ws: null, live: false, kind: "record", chunks: [], bytes: 0 });
+  capture.partial?.remove();
+  capture.partial = null;
+  capture.ctx?.close().catch(() => {});
+  capture.ctx = null;
+  capture.recordFrom = performance.now();
+  startMediaRecorder(capture.stream);
 }
 
-// Quietly does nothing if speech is unavailable: the text is always on screen.
-async function playSpeech(what, button) {
+function openStream() {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  let ws;
+  try {
+    ws = new WebSocket(`${scheme}://${location.host}/api/session/${state.sessionId}/voice-stream`);
+  } catch {
+    return; // stays not live: the recording is uploaded at stop
+  }
+  ws.binaryType = "arraybuffer";
+  capture.ws = ws;
+  capture.live = true;
+  ws.onopen = () => {
+    voiceDebug("ws open", { buffered: capture.chunks.length });
+    for (const pcm of capture.chunks) ws.send(pcm); // what was heard while connecting
+    capture.sent += capture.chunks.length;
+    if (capture.stopped) ws.send(JSON.stringify({ type: "stop" }));
+  };
+  ws.onmessage = (event) => {
+    let message;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    voiceDebug(`ws event: ${message.type}`); // the type only: never the text
+    onStreamMessage(message);
+  };
+  ws.onclose = (event) => {
+    voiceDebug("ws closed", { code: event.code });
+    if (!capture.done) fallBack();
+  };
+}
+
+function onStreamMessage(message) {
+  if (message.type === "partial") {
+    clearTimeout(capture.autoStop);
+    showPartial(message.text);
+  } else if (message.type === "speech_start") {
+    clearTimeout(capture.autoStop);
+  } else if (message.type === "speech_end") {
+    clearTimeout(capture.autoStop);
+    if (capture.active) capture.autoStop = setTimeout(stopCapture, AUTO_STOP_MS);
+  } else if (message.type === "limit") {
+    stopCapture();
+  } else if (message.type === "turn") {
+    capture.done = true;
+    voiceAnswered(message.turn);
+  } else if (message.type === "fallback") {
+    fallBack();
+  } else if (message.type === "error") {
+    capture.done = true;
+    voiceFailed(new ApiError(message.status, message.status === 404 ? t("expired") : message.detail));
+  }
+}
+
+function showPartial(text) {
+  if (!text) return;
+  if (!capture.partial) capture.partial = bubble("me partial", "");
+  capture.partial.textContent = text;
+}
+
+// Live transcription is not available (now or from the start): use the page's own copy.
+function fallBack() {
+  if (capture.done || !capture.live) return;
+  capture.live = false;
+  clearTimeout(capture.finalTimer);
+  if (capture.ws) {
+    capture.ws.onclose = null;
+    capture.ws.close();
+  }
+  console.info("Manzoor voice: live transcription unavailable, uploading the recording");
+  capture.partial?.remove();
+  capture.partial = null;
+  if (capture.stopped) uploadPcm(); // otherwise: uploaded when the user stops
+}
+
+function stopCapture() {
+  if (!capture.active) return;
+  capture.active = false;
+  clearInterval(capture.timer);
+  clearTimeout(capture.autoStop);
+  clearTimeout(capture.silenceCheck);
+  showRecording(false);
+  voiceDebug(`stop (${capture.kind})`, levels());
+  if (capture.kind === "record") {
+    if (capture.media.state !== "inactive") capture.media.stop(); // -> uploadRecording
+    return;
+  }
+  endCapture();
+  capture.stopped = true;
+  if (capture.cancelled) return;
+  setBusy(true);
+  capture.wait = waiting();
+  if (capture.live) {
+    if (capture.ws.readyState === WebSocket.OPEN) capture.ws.send(JSON.stringify({ type: "stop" }));
+    capture.finalTimer = setTimeout(fallBack, FINAL_TIMEOUT_MS);
+  } else {
+    uploadPcm();
+  }
+}
+
+// The microphone light goes off and the audio graph is released.
+function endCapture() {
+  for (const track of capture.stream?.getTracks() || []) track.stop();
+  capture.ctx?.close().catch(() => {});
+  capture.ctx = null;
+}
+
+function cancelRecording() {
+  if (!capture.active && !capture.live) return;
+  capture.cancelled = true;
+  capture.done = true;
+  if (capture.ws) {
+    capture.ws.onclose = null;
+    capture.ws.close();
+  }
+  capture.live = false;
+  stopCapture();
+  endCapture();
+  capture.partial?.remove();
+  capture.chunks = [];
+}
+
+function wavFromPcm(chunks, bytes) {
+  const header = new DataView(new ArrayBuffer(44));
+  const text = (offset, value) => [...value].forEach((c, i) => header.setUint8(offset + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  header.setUint32(4, 36 + bytes, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true); // PCM
+  header.setUint16(22, 1, true); // mono
+  header.setUint32(24, STREAM_RATE, true);
+  header.setUint32(28, STREAM_RATE * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  text(36, "data");
+  header.setUint32(40, bytes, true);
+  return new Blob([header, ...chunks], { type: "audio/wav" });
+}
+
+function uploadPcm() {
+  const { chunks, bytes } = capture;
+  capture.chunks = [];
+  if (!bytes) {
+    voiceAnswered(null);
+    return;
+  }
+  uploadAudio(wavFromPcm(chunks, bytes), bytes / (STREAM_RATE * 2), "answer.wav");
+}
+
+function startMediaRecorder(stream) {
+  const type = recordingType();
+  const media = new MediaRecorder(stream, { mimeType: type });
+  capture.media = media;
+  media.addEventListener("dataavailable", (event) => {
+    if (event.data.size) capture.chunks.push(event.data);
+  });
+  media.addEventListener("stop", uploadRecording);
+  media.start();
+}
+
+function uploadRecording() {
+  const from = capture.recordFrom ?? capture.started;
+  const seconds = Math.min((performance.now() - from) / 1000, MAX_RECORDING_S);
+  endCapture();
+  const type = capture.media.mimeType || RECORDING_TYPES[0];
+  const blob = new Blob(capture.chunks, { type });
+  capture.chunks = [];
+  if (capture.cancelled || !blob.size || !state.sessionId) return;
+  setBusy(true);
+  capture.wait = waiting();
+  uploadAudio(blob, seconds, type.includes("ogg") ? "answer.ogg" : "answer.webm");
+}
+
+async function uploadAudio(blob, seconds, name) {
   if (!state.sessionId) return;
-  stopSpeech();
-  button?.setAttribute("aria-busy", "true");
+  const form = new FormData();
+  form.append("audio", blob, name);
+  form.append("duration_s", seconds.toFixed(2));
+  try {
+    voiceAnswered(await api(`/api/session/${state.sessionId}/voice-answer`, form));
+  } catch (error) {
+    voiceFailed(error);
+  }
+}
+
+// One answer: the grey live bubble becomes "You said: ...", then the turn shows as usual.
+function voiceAnswered(turn) {
+  capture.done = true;
+  clearTimeout(capture.finalTimer);
+  capture.wait?.remove();
+  setBusy(false);
+  const partial = capture.partial;
+  capture.partial = null;
+  if (turn?.heard) {
+    const said = t("youSaid").replace("{text}", turn.heard);
+    if (partial) {
+      partial.textContent = said;
+      partial.classList.remove("partial");
+    } else {
+      bubble("me", said);
+    }
+  } else {
+    partial?.remove();
+  }
+  if (turn) showTurn(turn);
+}
+
+function voiceFailed(error) {
+  clearTimeout(capture.finalTimer);
+  capture.wait?.remove();
+  capture.partial?.remove();
+  capture.partial = null;
+  setBusy(false);
+  bubble("note", error.message);
+  if (error.status === 404 || error.status === 409) endConversation();
+}
+
+// ---- player -----------------------------------------------------------------------------
+// WhatsApp-style: play/pause, a draggable progress bar, elapsed / total, 1x / 1.5x. Only one
+// plays at a time. Each text's audio is fetched once (blob: URL kept per message); the
+// server caches it too, so a replay never calls Sarvam again.
+
+const audioUrls = new Map(); // message key -> Promise of a blob: URL (or null)
+let nowPlaying = null; // the <audio> element playing now
+
+function speechKey(request) {
+  if (request.what === "result_summary") return `${state.sessionId}|result_summary`;
+  return [state.lang, "question", request.fact || "", request.reask ? 1 : 0].join("|");
+}
+
+function speechUrl(request) {
+  const key = speechKey(request);
+  if (!audioUrls.has(key)) {
+    audioUrls.set(
+      key,
+      fetchSpeech(request).then((url) => {
+        if (!url) audioUrls.delete(key); // try again next time
+        return url;
+      }),
+    );
+  }
+  return audioUrls.get(key);
+}
+
+// Quietly null if speech is unavailable: the text is always on screen.
+async function fetchSpeech(request) {
+  if (!state.sessionId) return null;
   try {
     const response = await fetch(`/api/session/${state.sessionId}/speak`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ what }),
+      body: JSON.stringify(request),
     });
-    if (!response.ok) return;
-    const url = URL.createObjectURL(await response.blob());
-    const audio = new Audio(url);
-    speech = { audio, url };
-    audio.addEventListener("ended", () => {
-      if (speech?.audio === audio) stopSpeech();
-    });
-    await audio.play().catch(() => {}); // the browser may refuse auto-play: fine
+    if (!response.ok) {
+      console.warn(`Manzoor API: HTTP ${response.status} from /speak`);
+      return null;
+    }
+    return URL.createObjectURL(await response.blob());
   } catch {
-    // network error: nothing to play
-  } finally {
-    button?.removeAttribute("aria-busy");
+    console.warn("Manzoor API: no answer from /speak");
+    return null;
   }
+}
+
+function stopSpeech() {
+  nowPlaying?.pause();
+  nowPlaying = null;
+}
+
+function player(request) {
+  const audio = new Audio();
+  audio.preload = "none";
+  let rate = 1;
+  let dragging = false;
+  const toggle = el("button", { type: "button", class: "pp", "aria-label": t("play") }, "\u25B6");
+  const seek = el("input", { type: "range", class: "seek", min: "0", max: "1000", step: "1", value: "0", "aria-label": t("seek") });
+  const time = el("span", { class: "time" }, "0:00 / 0:00");
+  const speed = el("button", { type: "button", class: "speed", "aria-label": t("speed") }, "1x");
+  const node = el("div", { class: "player" }, toggle, seek, time, speed);
+  const duration = () => (Number.isFinite(audio.duration) ? audio.duration : 0);
+  const show = () => {
+    time.textContent = `${clock(audio.currentTime)} / ${clock(duration())}`;
+    if (!dragging && duration()) seek.value = String(Math.round((audio.currentTime / duration()) * 1000));
+  };
+  audio.addEventListener("timeupdate", show);
+  audio.addEventListener("loadedmetadata", show);
+  audio.addEventListener("play", () => {
+    toggle.textContent = "\u275A\u275A";
+    toggle.setAttribute("aria-label", t("pause"));
+  });
+  audio.addEventListener("pause", () => {
+    toggle.textContent = "\u25B6";
+    toggle.setAttribute("aria-label", t("play"));
+  });
+  audio.addEventListener("ended", () => {
+    audio.currentTime = 0;
+    seek.value = "0";
+    show();
+  });
+  seek.addEventListener("input", () => {
+    dragging = true;
+    if (duration()) audio.currentTime = (Number(seek.value) / 1000) * duration();
+    show();
+  });
+  seek.addEventListener("change", () => {
+    dragging = false;
+  });
+  speed.addEventListener("click", () => {
+    rate = rate === 1 ? 1.5 : 1;
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+    speed.textContent = `${rate}x`;
+  });
+  async function play() {
+    if (!audio.src) {
+      node.setAttribute("aria-busy", "true");
+      const url = await speechUrl(request);
+      node.removeAttribute("aria-busy");
+      if (!url) return;
+      audio.src = url;
+      audio.defaultPlaybackRate = rate;
+    }
+    if (nowPlaying && nowPlaying !== audio) nowPlaying.pause(); // one at a time
+    nowPlaying = audio;
+    audio.playbackRate = rate;
+    await audio.play().catch(() => {}); // the browser may refuse auto-play: fine
+  }
+  toggle.addEventListener("click", () => (audio.paused ? play() : audio.pause()));
+  return { node, play };
 }
 
 // ---- notice -----------------------------------------------------------------------------
@@ -661,7 +1060,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("autoplay").addEventListener("change", (event) => {
     state.autoplay = event.target.checked;
   });
-  $("voice-row").hidden = !recordingType();
+  $("voice-row").hidden = !voiceSupport();
   trackHeaderHeight();
   applyLabels();
   startSession();

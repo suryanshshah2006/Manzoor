@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-SpeechKind = Literal["stt", "tts"]
+SpeechKind = Literal["stt", "tts", "stt_stream"]
 
 # UI language -> (Sarvam language_code, STT mode). Hinglish speech is transliterated into
 # Roman script (what the hi UI shows); the Devanagari and English UIs get a plain transcript.

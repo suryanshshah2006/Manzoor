@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rules_helpers import notice_section, reply_section, write_journey
+from rules_helpers import notice_section, reply_section, speech_section, write_journey
 
 from manzoor_rules import (
     ALLOWED_PHRASES,
@@ -285,6 +285,7 @@ def _base_messages() -> dict:
         "explanations": {"r1.why": {"cite": "TOY, TOY - not real law", **TEXT}},
         "notice": notice_section(["req1"]),
         "reply": reply_section(),
+        "speech": speech_section(),
     }
 
 
@@ -382,6 +383,24 @@ REFUSALS = [
     ("cite where the requirement's clause is used",
      _mutated(lambda d: d["notice"]["verdicts"]["listed_document"].update(cite="TOY, 6A")),
      "Additional properties are not allowed ('cite' was unexpected)"),
+    ("no speech section", _mutated(lambda d: d.pop("speech")),
+     "'speech' is a required property"),
+    ("no spoken upload title", _mutated(lambda d: d["speech"].clear()),
+     "'upload_title' is a required property"),
+    ("unknown spoken text", _mutated(lambda d: d["speech"].update(letter=dict(TEXT))),
+     "Additional properties are not allowed ('letter' was unexpected)"),
+    ("spoken title without its count",
+     _mutated(lambda d: d["speech"]["upload_title"].update(hi="x", hi_deva="x", en="x")),
+     "speech.upload_title.hi: must use {n}"),
+    ("spoken title with another placeholder",
+     _mutated(lambda d: d["speech"]["upload_title"].update(en="{n} {who}")),
+     "speech.upload_title.en: placeholder {who} is not allowed here (allowed: {n})"),
+    ("spoken title with a bad placeholder",
+     _mutated(lambda d: d["speech"]["upload_title"].update(hi="{n:>3}")),
+     "speech.upload_title.hi: only plain {name} placeholders are allowed"),
+    ("banned word in a spoken text",
+     _mutated(lambda d: d["speech"]["upload_title"].update(en="{n} guaranteed")),
+     "speech.upload_title.en: banned wording"),
     ("no plain name for a requirement", _mutated(lambda d: d["notice"]["documents"].clear()),
      "notice.documents: no plain name for requirement 'req1'"),
     ("plain name for an unknown requirement",
@@ -619,3 +638,14 @@ def test_refuses_missing_messages_file(tmp_path: Path) -> None:
     folder = write_journey(tmp_path / "j")
     with pytest.raises(JourneyLoadError, match="cannot read file"):
         load_messages(folder, load_journey(folder))
+
+
+def test_spoken_upload_title_matches_the_page_label(ppob) -> None:
+    _, messages = ppob
+    title = messages.speech["upload_title"]
+    assert tuple(messages.speech) == ("upload_title",)
+    assert title.hi == "Yeh {n} upload karein" and title.en == "Upload these {n}"
+    assert unicodedata.normalize("NFC", title.hi_deva) == unicodedata.normalize(
+        "NFC", "ये {n} अपलोड करें"
+    )
+    assert ("speech.upload_title", title) in list(messages.all_texts())

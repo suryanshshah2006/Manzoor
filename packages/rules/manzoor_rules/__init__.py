@@ -39,6 +39,7 @@ from manzoor_rules.schema import (
     REPLY_CHECKLIST,
     REPLY_LETTER,
     REPLY_OPEN_ITEMS,
+    SPEECH_TEXTS,
 )
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "REPLY_CHECKLIST",
     "REPLY_LETTER",
     "REPLY_OPEN_ITEMS",
+    "SPEECH_TEXTS",
     "Explanation",
     "LetterText",
     "Messages",

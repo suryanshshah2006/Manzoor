@@ -25,13 +25,13 @@ system:
 
 questions:
   premises_type:
-    hi: "Aapki dukaan ya kaam ki jagah kiski hai: aapki apni, kiraye ki, pati/patni, rishtedaar ya kisi aur ki, ya kisi ke saath share ki hui?"
-    hi_deva: "आपकी दुकान या काम की जगह किसकी है: आपकी अपनी, किराये की, पति/पत्नी, रिश्तेदार या किसी और की, या किसी के साथ साझा की हुई?"
+    hi: "Aapki dukaan ya kaam ki jagah kiski hai: aapki apni, kiraye ki, pati ya patni, rishtedaar ya kisi aur ki, ya kisi ke saath share ki hui?"
+    hi_deva: "आपकी दुकान या काम की जगह किसकी है: आपकी अपनी, किराये की, पति या पत्नी, रिश्तेदार या किसी और की, या किसी के साथ साझा की हुई?"
     en: "Whose is your shop or work place: your own, rented or leased, your spouse's, a relative's or someone else's, or shared with someone?"
     answers:
       "owned_by_applicant": {hi: "Meri apni", hi_deva: "मेरी अपनी", en: "My own"}
       "rented_or_leased": {hi: "Kiraye ya lease pe", hi_deva: "किराये या लीज़ पर", en: "Rented or leased"}
-      "owned_by_spouse_or_relative_or_other": {hi: "Pati/patni, rishtedaar ya kisi aur ki", hi_deva: "पति/पत्नी, रिश्तेदार या किसी और की", en: "My spouse's, a relative's or someone else's"}
+      "owned_by_spouse_or_relative_or_other": {hi: "Pati ya patni, rishtedaar ya kisi aur ki", hi_deva: "पति या पत्नी, रिश्तेदार या किसी और की", en: "My spouse's, a relative's or someone else's"}
       "shared": {hi: "Kisi ke saath share ki hui", hi_deva: "किसी के साथ साझा की हुई", en: "Shared with someone"}
   in_sez:
     hi: "Kya aapki kaam ki jagah SEZ (Special Economic Zone) mein hai, ya aap SEZ developer hain?"
@@ -525,8 +525,8 @@ notice:
       hi_deva: "जगह आपके कब्ज़े में होने का सबूत"
       en: "proof that the place is in your possession"
     sez_government_documents:
-      hi: "Bharat Sarkar ke jaari kiye SEZ documents/certificates"
-      hi_deva: "भारत सरकार के जारी किए SEZ दस्तावेज़/सर्टिफ़िकेट"
+      hi: "Bharat Sarkar ke jaari kiye SEZ documents ya certificates"
+      hi_deva: "भारत सरकार के जारी किए SEZ दस्तावेज़ या सर्टिफ़िकेट"
       en: "SEZ documents or certificates issued by the Government of India"
     original_physical_copies:
       hi: "documents ki asli kaagazi copy"
@@ -688,3 +688,12 @@ reply:
       hi: "Item {item}: is hisse ka jawaab kisi CA ke saath likhein."
       hi_deva: "आइटम {item}: इस हिस्से का जवाब किसी CA के साथ लिखें।"
       en: "Item {item}: write the reply to this item with a CA."
+
+# speech: texts only text-to-speech reads out. upload_title + the plain names of the
+# documents to upload (notice.documents) make the spoken result summary; same words as the
+# upload card title on the page.
+speech:
+  upload_title:
+    hi: "Yeh {n} upload karein"
+    hi_deva: "ये {n} अपलोड करें"
+    en: "Upload these {n}"

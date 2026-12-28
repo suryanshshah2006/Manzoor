@@ -28,6 +28,7 @@ from manzoor_rules.schema import (
     REPLY_CHECKLIST,
     REPLY_LETTER,
     REPLY_OPEN_ITEMS,
+    SPEECH_TEXTS,
 )
 
 MESSAGES_FILE = "messages.yaml"
@@ -176,6 +177,7 @@ class Messages:
     # service_unavailable
     notice: Notice
     reply: Reply
+    speech: Mapping[str, Text]  # exactly SPEECH_TEXTS: texts only text-to-speech reads out
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
         """(where, text) for every system text, question, answer label, explanation and
@@ -189,6 +191,8 @@ class Messages:
         for key, explanation in self.explanations.items():
             yield f"explanations.{key}", explanation.text
         yield from self.notice.all_texts()
+        for key, text in self.speech.items():
+            yield f"speech.{key}", text
 
 
 def load_messages(path: str | Path, journey: Journey) -> Messages:
@@ -220,9 +224,14 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         system=MappingProxyType({key: _text(raw) for key, raw in doc["system"].items()}),
         notice=_notice(doc["notice"]),
         reply=_reply(doc["reply"]),
+        speech=MappingProxyType({key: _text(raw) for key, raw in doc["speech"].items()}),
     )
     problems += _notice_problems(messages.notice, journey)
     problems += _reply_problems(messages.reply)
+    for key, text in messages.speech.items():
+        where = f"{MESSAGES_FILE}: speech.{key}"
+        problems += _placeholder_problems(where, text, SPEECH_TEXTS[key])
+        problems += _missing_placeholder_problems(where, text, SPEECH_TEXTS[key])
     texts = [
         (where, lang, getattr(text, lang)) for where, text in messages.all_texts() for lang in LANGS
     ]
@@ -346,6 +355,18 @@ def _placeholder_problems(where: str, text: Text, allowed: frozenset[str]) -> li
             continue
     if len({frozenset(names) for names in used.values()}) > 1:
         problems.append(f"{where}: the three languages use different placeholders")
+    return problems
+
+
+def _missing_placeholder_problems(where: str, text: Text, needed: frozenset[str]) -> list[str]:
+    """Texts that must use every one of their {names} (e.g. the count in a spoken title)."""
+    problems = []
+    for lang in LANGS:
+        try:
+            used = placeholders(getattr(text, lang))
+        except ValueError:  # already reported by _placeholder_problems
+            continue
+        problems += [f"{where}.{lang}: must use {{{name}}}" for name in sorted(needed - used)]
     return problems
 
 

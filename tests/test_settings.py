@@ -16,6 +16,9 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "LLM_MODEL",
         "LLM_THINKING_LEVEL",
         "SARVAM_API_KEY",
+        "SARVAM_STT_MODEL",
+        "SARVAM_TTS_MODEL",
+        "SARVAM_TTS_SPEAKER",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -76,3 +79,27 @@ def test_key_not_in_validation_error(monkeypatch: pytest.MonkeyPatch) -> None:
         Settings(_env_file=None, llm_provider="openai")
     assert KEY not in str(info.value)
     assert KEY not in repr(info.value)
+
+
+def test_sarvam_defaults_and_empty_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("SARVAM_STT_MODEL", "SARVAM_TTS_MODEL", "SARVAM_TTS_SPEAKER"):
+        monkeypatch.setenv(name, "")
+    settings = Settings(_env_file=None)
+    assert settings.sarvam_stt_model == "saaras:v4"
+    assert settings.sarvam_tts_model == "bulbul:v4-flash"
+    assert settings.sarvam_tts_speaker == ""  # the API's default voice
+
+
+def test_sarvam_settings_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SARVAM_STT_MODEL", "saaras:test")
+    monkeypatch.setenv("SARVAM_TTS_SPEAKER", "test-voice")
+    settings = Settings(_env_file=None)
+    assert (settings.sarvam_stt_model, settings.sarvam_tts_speaker) == ("saaras:test", "test-voice")
+
+
+def test_env_example_lists_every_setting() -> None:
+    from pathlib import Path
+
+    example = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
+    names = {line.split("=")[0] for line in example.splitlines() if "=" in line and line[0] != "#"}
+    assert names == {name.upper() for name in Settings.model_fields}

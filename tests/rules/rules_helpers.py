@@ -122,3 +122,13 @@ def write_journey(folder: Path, facts: Any = None, rules: Any = None) -> Path:
     (folder / "facts.yaml").write_text(_dump(facts, "facts"), encoding="utf-8")
     (folder / "rules.yaml").write_text(_dump(rules, "rules"), encoding="utf-8")
     return folder
+
+
+def speech_section() -> dict[str, Any]:
+    """A valid messages.yaml `speech` section (fresh dicts)."""
+    from manzoor_rules import LANGS, SPEECH_TEXTS
+
+    return {
+        key: {lang: " ".join([key, *(f"{{{n}}}" for n in sorted(names))]) for lang in LANGS}
+        for key, names in SPEECH_TEXTS.items()
+    }

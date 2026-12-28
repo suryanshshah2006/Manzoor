@@ -127,6 +127,8 @@ _TEXT_FIELDS = {"hi": _TEXT, "hi_deva": _TEXT, "en": _TEXT}
 _LANGS = ["hi", "hi_deva", "en"]
 _STR_KEYS = {"type": "string"}
 SYSTEM_KEYS = ("reask", "escalation", "notice_escalation", "service_unavailable")
+# Texts read out by text-to-speech (beyond questions and document names), with their {names}.
+SPEECH_TEXTS: dict[str, frozenset[str]] = {"upload_title": frozenset({"n"})}
 
 
 @dataclass(frozen=True)
@@ -248,8 +250,14 @@ def _text_entries(keys: dict[str, Any]) -> dict[str, Any]:
 MESSAGES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["system", "questions", "explanations", "notice", "reply"],
+    "required": ["system", "questions", "explanations", "notice", "reply", "speech"],
     "properties": {
+        "speech": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": list(SPEECH_TEXTS),
+            "properties": {key: {"$ref": "#/$defs/text"} for key in SPEECH_TEXTS},
+        },
         "reply": {
             "type": "object",
             "additionalProperties": False,

@@ -21,7 +21,7 @@ If activation is blocked, run once: `Set-ExecutionPolicy -Scope CurrentUser Remo
 
 ```powershell
 ruff check .
-pytest --cov=manzoor_rules --cov=manzoor_agents --cov=manzoor_api --cov-branch   # fails below 100% branch coverage
+pytest --cov=manzoor_rules --cov=manzoor_speech --cov=manzoor_agents --cov=manzoor_api --cov-branch   # fails below 100% branch coverage
 ```
 
 ## Run the web demo
@@ -34,3 +34,13 @@ python tools/serve.py
 
 Open http://127.0.0.1:8000 (it binds 127.0.0.1 only). Synthetic answers only: sessions live in
 memory for 30 minutes and nothing is submitted anywhere. `/health` returns `{"status":"ok"}`.
+
+Voice (optional): set `SARVAM_API_KEY` in `.env` too. Then "Answer by voice" records up to
+25 s in the browser, and the play buttons read questions and the upload card aloud. Without
+the key the page still works by typing.
+
+Check the Sarvam API by hand (LIVE, billed; writes `smoke.wav`):
+
+```powershell
+python tools/speech_smoke.py
+```

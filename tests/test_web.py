@@ -9,13 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from manzoor_agents import ExplainedRequirement, Finished
+from manzoor_agents import Asked, ExplainedRequirement, Finished
 from manzoor_agents.llm import FakeProvider, GeminiProvider, LLMError
 from manzoor_api import web
 from manzoor_api.main import CSP, STATIC_DIR, app
 from manzoor_api.sessions import MAX_SESSIONS, TTL_S, SessionStore
 from manzoor_api.settings import Settings, get_settings
 from manzoor_rules import Status
+from manzoor_speech import FakeSTT, FakeTTS, SarvamSTT, SarvamTTS, SpeechError, silent_wav
 
 KEY = "AIza-TEST-not-a-real-key-web-777"
 NOTICES = Path(__file__).resolve().parent / "fixtures" / "notices"
@@ -92,9 +93,21 @@ def llm() -> FakeProvider:
 
 
 @pytest.fixture
-def client(store, llm):
+def stt() -> FakeSTT:
+    return FakeSTT([])
+
+
+@pytest.fixture
+def tts() -> FakeTTS:
+    return FakeTTS()
+
+
+@pytest.fixture
+def client(store, llm, stt, tts):
     app.dependency_overrides[web.get_store] = lambda: store
     app.dependency_overrides[web.get_llm] = lambda: llm
+    app.dependency_overrides[web.get_stt] = lambda: stt
+    app.dependency_overrides[web.get_tts] = lambda: tts
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -580,3 +593,422 @@ def test_conditional_goes_to_ask_ca(store) -> None:
 def test_default_store_is_one_shared_in_memory_store() -> None:
     assert web.get_store() is web.get_store()
     assert isinstance(web.get_store(), SessionStore)
+
+
+# ---- voice answers ---------------------------------------------------------------------------
+
+AUDIO = b"\x1aE\xdf\xa3 SYNTHETIC-AUDIO-MARKER webm bytes"
+
+
+def say(client, session, audio=AUDIO, kind="audio/webm;codecs=opus", duration="3.2"):
+    files = {"audio": ("answer.webm", audio, kind)}
+    data = {} if duration is None else {"duration_s": duration}
+    return client.post(f"/api/session/{session}/voice-answer", files=files, data=data)
+
+
+@pytest.mark.parametrize(
+    ("lang", "language_code", "mode"),
+    [
+        ("hi", "hi-IN", "translit"),
+        ("hi_deva", "hi-IN", "transcribe"),
+        ("en", "en-IN", "transcribe"),
+    ],
+)
+def test_voice_answer_goes_down_the_typed_answer_path(client, llm, stt, lang, language_code, mode):
+    _, messages = web.get_pack()
+    session = start(client, lang)
+    stt._transcripts.append(PREMISES_ANSWER)
+    script(llm, PREMISES)
+    response = say(client, session)
+    assert response.status_code == 200
+    assert response.json() == {
+        "type": "question",
+        "question": getattr(messages.questions["in_sez"].text, lang),
+        "reask": None,
+        "heard": PREMISES_ANSWER,
+    }
+    (request,) = stt.requests
+    assert (request.content_type, request.language_code, request.mode) == (
+        "audio/webm",
+        language_code,
+        mode,
+    )
+    assert request.audio_seconds == 3.2 and request.audio_bytes == len(AUDIO)
+    assert PREMISES_ANSWER in llm.requests[0].user_message  # same evidence check as typed text
+
+
+def test_voice_answers_reach_the_same_decision_as_typed_ones(client, llm, stt) -> None:
+    session = start(client)
+    stt._transcripts.extend([PREMISES_ANSWER, SEZ_ANSWER])
+    script(llm, PREMISES, NO_SEZ)
+    say(client, session)
+    turn = say(client, session).json()
+    assert turn["type"] == "decision" and turn["heard"] == SEZ_ANSWER
+    assert [i["requirement"] for i in turn["upload"]] == [
+        "consent_letter",
+        "identity_proof_consenter",
+        "ownership_proof_consenter",
+    ]
+
+
+def test_empty_transcript_is_asked_again_without_the_llm(client, llm, stt) -> None:
+    _, messages = web.get_pack()
+    session = start(client)
+    stt._transcripts.append("")
+    turn = say(client, session).json()
+    assert turn["type"] == "question" and turn["reask"] == messages.system["reask"].hi
+    assert turn["heard"] == "" and llm.requests == []
+
+
+def test_stt_failure_keeps_the_question_and_the_try_count(client, llm, stt, store) -> None:
+    _, messages = web.get_pack()
+    session = start(client)
+    script(llm, UNCLEAR)
+    client.post(f"/api/session/{session}/answer", json={"text": "pata nahi"})  # 1 failed try
+    before = store.get(session).turn
+    stt._transcripts.append(SpeechError("Sarvam STT call failed: HTTP 503 (after 3 attempts)"))
+    response = say(client, session)
+    assert response.status_code == 200
+    assert response.json() == {
+        "type": "service_unavailable",
+        "text": messages.system["service_unavailable"].hi,
+        "heard": None,
+    }
+    assert store.get(session).turn is before and before.failed_tries == 1
+    assert len(llm.requests) == 1  # the LLM was not asked
+
+
+def test_voice_answer_after_the_decision_is_refused_before_speech_to_text(client, llm, stt):
+    session = decided(client, llm)
+    response = say(client, session)
+    assert response.status_code == 409 and stt.requests == []
+
+
+def test_voice_answer_to_an_unknown_session_is_404(client) -> None:
+    assert say(client, "nope").status_code == 404
+
+
+def test_voice_answer_needs_its_duration(client) -> None:
+    assert say(client, start(client), duration=None).status_code == 422
+    assert say(client, start(client), duration="-1").status_code == 422
+
+
+def test_unsupported_audio_type_is_415(client, stt) -> None:
+    response = say(client, start(client), kind="video/mp4")
+    assert response.status_code == 415 and stt.requests == []
+
+
+@pytest.mark.parametrize(("duration", "status"), [("25", 200), ("25.01", 413), ("60", 413)])
+def test_recordings_over_25_seconds_are_413(client, stt, duration, status) -> None:
+    stt._transcripts.append("")
+    response = say(client, start(client), duration=duration)
+    assert response.status_code == status
+    if status == 413:
+        assert "at most 25 s" in response.json()["detail"] and stt.requests == []
+
+
+def test_wav_length_is_measured_not_taken_from_the_browser(client, stt) -> None:
+    stt._transcripts.append("")
+    short = say(client, start(client), silent_wav(1.0), "audio/wav", duration="99")
+    assert short.status_code == 200 and stt.requests[0].audio_seconds == pytest.approx(1.0)
+    long = say(client, start(client), silent_wav(25.5), "audio/wav", duration="1")
+    assert long.status_code == 413
+
+
+def test_unreadable_wav_is_400(client, stt) -> None:
+    response = say(client, start(client), b"RIFF junk", "audio/wav")
+    assert response.status_code == 400 and stt.requests == []
+
+
+@pytest.mark.parametrize(
+    "size",
+    [web.MAX_AUDIO_BYTES + 1, 3 * 1024 * 1024],  # read limit / declared body size
+)
+def test_recordings_over_2_mb_are_413(client, stt, size) -> None:
+    response = say(client, start(client), b"\0" * size)
+    assert response.status_code == 413 and "at most 2 MB" in response.json()["detail"]
+    assert stt.requests == []
+
+
+def test_recording_of_exactly_2_mb_is_read(client, stt) -> None:
+    stt._transcripts.append("")
+    assert say(client, start(client), b"\0" * web.MAX_AUDIO_BYTES).status_code == 200
+
+
+def test_body_size_guard_only_applies_to_voice_answers(client) -> None:
+    session = start(client)
+    big = "x" * (3 * 1024 * 1024)
+    response = client.post(f"/api/session/{session}/answer", json={"text": big})
+    assert response.status_code == 413 and "characters" in response.json()["detail"]
+
+
+def test_a_too_long_transcript_is_413(client, llm, stt) -> None:
+    stt._transcripts.append("haan " * 300)
+    response = say(client, start(client))
+    assert response.status_code == 413 and llm.requests == []
+
+
+def test_audio_and_transcripts_are_never_logged(client, llm, stt, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    session = start(client)
+    stt._transcripts.extend([PREMISES_ANSWER, SpeechError("Sarvam STT call failed: HTTP 500")])
+    script(llm, PREMISES)
+    say(client, session)
+    say(client, session)
+    assert "answer read: Asked" in caplog.text and "speech-to-text failed: Sarvam" in caplog.text
+    for secret in (PREMISES_ANSWER, "SYNTHETIC-AUDIO-MARKER", "wife"):
+        assert secret not in caplog.text
+
+
+class SarvamLeak:
+    """A Sarvam API that answers 401 with the key in its body."""
+
+    def __call__(self, request):
+        import httpx
+
+        return httpx.Response(401, json={"error": f"invalid api-subscription-key {KEY}"})
+
+
+def _leaky_client():
+    import httpx
+
+    from manzoor_speech.sarvam import BASE_URL
+
+    return httpx.Client(base_url=BASE_URL, transport=httpx.MockTransport(SarvamLeak()))
+
+
+def test_sarvam_key_never_appears_in_a_response_or_the_log(store, llm, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
+    real_stt = SarvamSTT(SecretStr(KEY), client=_leaky_client(), sleep=lambda s: None)
+    real_tts = SarvamTTS(SecretStr(KEY), client=_leaky_client(), sleep=lambda s: None)
+    app.dependency_overrides.update(
+        {
+            web.get_store: lambda: store,
+            web.get_llm: lambda: llm,
+            web.get_stt: lambda: real_stt,
+            web.get_tts: lambda: real_tts,
+        }
+    )
+    try:
+        client = TestClient(app)
+        session = start(client)
+        heard = say(client, session)
+        spoken = client.post(f"/api/session/{session}/speak", json={"what": "question"})
+    finally:
+        app.dependency_overrides.clear()
+    assert heard.json()["type"] == "service_unavailable" and spoken.status_code == 503
+    for response in (heard, spoken):
+        assert KEY not in response.text
+    assert KEY not in caplog.text and "HTTP 401" in caplog.text
+
+
+@pytest.mark.parametrize("dependency", [web.get_stt, web.get_tts])
+def test_without_a_sarvam_key_speech_says_how_to_fix_it(dependency) -> None:
+    with pytest.raises(web.HTTPException) as caught:
+        dependency(_settings(sarvam_api_key=""))
+    assert caught.value.status_code == 503
+    assert caught.value.detail == (
+        "Cannot use speech: SARVAM_API_KEY is not set. "
+        "Set SARVAM_API_KEY in .env, then restart the server."
+    )
+
+
+def test_with_a_key_the_sarvam_providers_are_built_without_network() -> None:
+    settings = _settings(sarvam_api_key=KEY, sarvam_tts_speaker="test-voice")
+    assert isinstance(web.get_stt(settings), SarvamSTT)
+    tts = web.get_tts(settings)
+    assert isinstance(tts, SarvamTTS) and tts.speaker == "test-voice"
+    assert tts.model == "bulbul:v4-flash" and web.get_stt(settings).model == "saaras:v4"
+
+
+# ---- speak -----------------------------------------------------------------------------------
+
+
+def spoken_lines(messages, lang: str) -> set[str]:
+    """Every messages.yaml text in lang, the upload title for any count included."""
+    texts = {getattr(text, lang) for _, text in messages.all_texts()}
+    title = getattr(messages.speech["upload_title"], lang)
+    return texts | {title.format(n=n) for n in range(1, 20)}
+
+
+def speak(client, session, what):
+    return client.post(f"/api/session/{session}/speak", json={"what": what})
+
+
+@pytest.mark.parametrize(
+    ("lang", "text_lang", "language_code"),
+    [("hi", "hi_deva", "hi-IN"), ("hi_deva", "hi_deva", "hi-IN"), ("en", "en", "en-IN")],
+)
+def test_speak_the_question_in_devanagari_or_english(client, tts, lang, text_lang, language_code):
+    _, messages = web.get_pack()
+    response = speak(client, start(client, lang), "question")
+    assert response.status_code == 200 and response.headers["content-type"] == "audio/wav"
+    assert response.content.startswith(b"RIFF")
+    (request,) = tts.requests
+    assert request.text == getattr(messages.questions["premises_type"].text, text_lang)
+    assert request.language_code == language_code
+
+
+def test_speak_a_re_asked_question_with_its_reask_line(client, tts) -> None:
+    _, messages = web.get_pack()
+    session = start(client)
+    client.post(f"/api/session/{session}/answer", json={"text": " "})
+    speak(client, session, "question")
+    assert tts.requests[0].text == "\n".join(
+        [messages.system["reask"].hi_deva, messages.questions["premises_type"].text.hi_deva]
+    )
+
+
+@pytest.mark.parametrize(("lang", "text_lang"), [("hi", "hi_deva"), ("en", "en")])
+def test_speak_the_result_summary(client, llm, tts, lang, text_lang) -> None:
+    _, messages = web.get_pack()
+    session = decided(client, llm, lang)
+    response = speak(client, session, "result_summary")
+    assert response.status_code == 200
+    names = [
+        getattr(messages.notice.documents[r], text_lang)
+        for r in ("consent_letter", "identity_proof_consenter", "ownership_proof_consenter")
+    ]
+    title = getattr(messages.speech["upload_title"], text_lang).format(n=3)
+    assert tts.requests[0].text == "\n".join([title, *names])
+
+
+def test_everything_spoken_is_a_messages_yaml_text_never_the_letter(client, llm, tts) -> None:
+    _, messages = web.get_pack()
+    for lang in ("hi", "hi_deva", "en"):
+        session = start(client, lang)
+        speak(client, session, "question")
+        client.post(f"/api/session/{session}/answer", json={"text": ""})
+        speak(client, session, "question")
+    session = decided(client, llm, "en")
+    speak(client, session, "result_summary")
+    script(llm, DEMANDS_06)
+    reply = client.post(f"/api/session/{session}/notice", json={"text": SAMPLE}).json()["reply"]
+    speak(client, session, "result_summary")
+    assert len(tts.requests) == 8
+    allowed = spoken_lines(messages, "hi_deva") | spoken_lines(messages, "en")
+    for request in tts.requests:
+        for line in request.text.split("\n"):
+            assert line in allowed, line
+        assert reply["letter"] not in request.text and "REG-04" not in request.text
+    assert speak(client, session, "letter").status_code == 422
+
+
+def test_speak_question_after_the_end_is_409(client, llm, tts) -> None:
+    response = speak(client, decided(client, llm), "question")
+    assert response.status_code == 409 and tts.requests == []
+
+
+def test_speak_result_before_a_decision_is_409(client, tts) -> None:
+    response = speak(client, start(client), "result_summary")
+    assert response.status_code == 409 and tts.requests == []
+
+
+def test_speak_result_of_a_conflict_or_with_nothing_to_upload_is_409(client, store, tts) -> None:
+    from manzoor_rules import Decision
+
+    conflict = store.create("hi", Finished(SimpleNamespace(kind="CONFLICT"), (), {}))
+    nothing = store.create(
+        "hi",
+        Finished(Decision((), ()), (_explained("consent_letter", Status.INAPPLICABLE),), {}),
+    )
+    assert speak(client, conflict.id, "result_summary").status_code == 409
+    response = speak(client, nothing.id, "result_summary")
+    assert response.status_code == 409 and "nothing to upload" in response.json()["detail"]
+    assert tts.requests == []
+
+
+def test_speak_failure_is_503_with_the_service_unavailable_text(client, tts) -> None:
+    _, messages = web.get_pack()
+    tts.error = SpeechError("Sarvam TTS call failed: HTTP 503 (after 3 attempts)")
+    response = speak(client, start(client, "en"), "question")
+    assert response.status_code == 503
+    assert response.json()["detail"] == messages.system["service_unavailable"].en
+
+
+def test_speak_unknown_session_is_404(client) -> None:
+    assert speak(client, "nope", "question").status_code == 404
+
+
+# ---- voice in the page -----------------------------------------------------------------------
+
+
+def test_csp_allows_only_own_and_blob_audio(client) -> None:
+    assert "media-src 'self' blob:;" in CSP
+    assert client.get("/").headers["content-security-policy"] == CSP
+    others = CSP.replace("media-src 'self' blob:; ", "")
+    assert "blob:" not in others and "media-src" not in others
+
+
+@pytest.mark.parametrize(
+    ("lang", "labels"),
+    [
+        ("hi", {"voice": "Bolkar jawaab dein", "youSaid": "Aapne kaha: {text}"}),
+        ("hi_deva", {"voice": "बोलकर जवाब दें", "youSaid": "आपने कहा: {text}"}),
+        ("en", {"voice": "Answer by voice", "youSaid": "You said: {text}"}),
+    ],
+)
+def test_voice_labels_in_every_language(lang, labels) -> None:
+    table = ui_tables()[lang]
+    for key, text in {**labels, "autoplay": None, "play": None, "voiceStop": None}.items():
+        assert f"\n    {key}: " in table, (lang, key)
+        if text is not None:
+            assert f'{key}: "{text}"' in table
+
+
+def test_voice_button_starts_hidden_and_auto_play_starts_off() -> None:
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert '<div id="voice-row" class="voice-row" hidden>' in html
+    assert '<input type="checkbox" id="autoplay">' in html  # not checked
+    script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "autoplay: false" in script_text and "MAX_RECORDING_S = 25" in script_text
+    assert "function hideVoice()" in script_text and "catch {\n    hideVoice();" in script_text
+
+
+def test_upload_title_on_the_page_is_the_spoken_messages_yaml_text() -> None:
+    _, messages = web.get_pack()
+    tables = ui_tables()
+    for lang in ("hi", "hi_deva", "en"):
+        assert f'upload: "{getattr(messages.speech["upload_title"], lang)}"' in tables[lang]
+
+
+def every_spoken_text(messages) -> list[tuple[str, str]]:
+    """(UI language, text) for everything the speak endpoint can produce: every question with
+    and without its re-ask line, and a result summary naming every document."""
+    from manzoor_rules import Decision
+
+    out = []
+    for ui_lang, (text_lang, _) in web.TTS_OPTIONS.items():
+        for fact in messages.questions:
+            for reask in (None, "re-ask"):
+                turn = Asked(fact, "q", reask, {})
+                out.append((ui_lang, web.spoken_text(turn, "question", messages, text_lang)))
+        everything = tuple(
+            _explained(requirement, Status.CONFIRMED) for requirement in messages.notice.documents
+        )
+        summary = Finished(Decision((), ()), everything, {})
+        out.append((ui_lang, web.spoken_text(summary, "result_summary", messages, text_lang)))
+    return out
+
+
+def test_nothing_the_speak_endpoint_can_say_contains_a_slash() -> None:
+    # TTS reads "/" as "by" ("पति/पत्नी" -> "पति बाय पत्नी"): spoken texts say "या" / "ya" / "or".
+    _, messages = web.get_pack()
+    spoken = every_spoken_text(messages)
+    assert {lang for lang, _ in spoken} == {"hi", "hi_deva", "en"}
+    assert len(spoken) == 3 * (2 * len(messages.questions) + 1)
+    for lang, text in spoken:
+        assert "/" not in text, (lang, text)
+
+
+def test_speakable_sources_have_no_slash_in_any_language() -> None:
+    """The same texts at the source, Hinglish included (shown on screen, and spoken should a
+    Roman-script voice ever be used)."""
+    _, messages = web.get_pack()
+    sources = [*messages.system.values(), *messages.speech.values()]
+    sources += [*messages.notice.documents.values()]
+    for question in messages.questions.values():
+        sources += [question.text, *question.answers.values()]
+    for text in sources:
+        for lang in ("hi", "hi_deva", "en"):
+            assert "/" not in getattr(text, lang), (lang, getattr(text, lang))

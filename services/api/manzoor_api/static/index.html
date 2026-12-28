@@ -28,12 +28,19 @@
   <main id="main" class="wrap">
     <section class="panel" aria-labelledby="chat-title">
       <h1 id="chat-title" class="section-title" data-i18n="chatTitle">GST registration: your place of business</h1>
+      <p class="autoplay-row">
+        <label class="autoplay"><input type="checkbox" id="autoplay"> <span data-i18n="autoplay">Auto-play</span></label>
+      </p>
       <ol id="log" class="log" aria-live="polite" aria-relevant="additions"></ol>
 
       <form id="answer-form" class="answer" autocomplete="off">
         <label for="answer" class="visually-hidden" data-i18n="answerLabel">Your answer</label>
         <textarea id="answer" name="answer" rows="2" maxlength="1000" required></textarea>
         <button type="submit" class="btn btn-ink" data-i18n="send">Send</button>
+        <div id="voice-row" class="voice-row" hidden>
+          <button type="button" id="voice" class="btn btn-line" aria-pressed="false" data-i18n="voice">Answer by voice</button>
+          <span id="voice-timer" class="voice-timer" hidden>0:00 / 0:25</span>
+        </div>
       </form>
       <p id="answered" class="answered" data-i18n="answered" hidden>All answered. See below.</p>
       <p id="restart-row" class="restart" hidden>

@@ -10,6 +10,7 @@ from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from manzoor_agents.llm.gemini import DEFAULT_THINKING_LEVEL, thinking_level_from_name
+from manzoor_speech import DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL
 
 
 class Settings(BaseSettings):
@@ -18,6 +19,9 @@ class Settings(BaseSettings):
     )
 
     sarvam_api_key: SecretStr = SecretStr("")
+    sarvam_stt_model: str = DEFAULT_STT_MODEL  # saaras:v4
+    sarvam_tts_model: str = DEFAULT_TTS_MODEL  # bulbul:v4-flash
+    sarvam_tts_speaker: str = ""  # empty: the API's default voice
     llm_api_key: SecretStr = SecretStr("")
     llm_provider: Literal["gemini", "fake"] = "fake"
     # 27 Dec 2026 live run (thinking LOW): gemini-3.5-flash-lite gave the correct 6A(iii)

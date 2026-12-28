@@ -3,6 +3,12 @@
 Every text in a response comes from messages.yaml (via the agents) or from the engine; the UI
 adds no legal wording. Answer and notice text is never logged, and the LLM key never appears
 in a response: provider errors are reported by type only.
+
+Voice: an audio answer is transcribed and then goes down exactly the same path as a typed
+answer. Audio is held in memory for that one request only and never written or logged; the
+transcript is treated like typed text (kept in the session only as the answer, never logged).
+Text-to-speech reads out only messages.yaml texts: the current question, or the upload card
+title and the plain names of the documents to upload. Never the reply letter.
 """
 
 from __future__ import annotations
@@ -12,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 
 from manzoor_agents import (
@@ -32,6 +38,19 @@ from manzoor_api.sessions import Session, SessionStore
 from manzoor_api.settings import Settings, get_settings
 from manzoor_rules import JOURNEYS_DIR, Decision, Journey, Messages, Status, load_journey
 from manzoor_rules import load_messages as _load_messages
+from manzoor_speech import (
+    STT_OPTIONS,
+    SUPPORTED_AUDIO_TYPES,
+    TTS_OPTIONS,
+    WAV_TYPES,
+    SarvamSTT,
+    SarvamTTS,
+    SpeechError,
+    SpeechToText,
+    TextToSpeech,
+    base_type,
+    wav_seconds,
+)
 
 log = logging.getLogger("manzoor_api")
 
@@ -45,6 +64,9 @@ SAMPLE_NOTICE = (
 )
 MAX_ANSWER_CHARS = 1_000
 MAX_NOTICE_CHARS = 10_000
+MAX_AUDIO_BYTES = 2 * 1024 * 1024
+MAX_AUDIO_SECONDS = 25.0
+SPEECH_SETUP = "Set SARVAM_API_KEY in .env, then restart the server."
 FAKE_PROVIDER = (
     "LLM_PROVIDER is 'fake', so there is no model to read answers. "
     "Set LLM_PROVIDER=gemini and LLM_API_KEY in .env, then restart the server."
@@ -79,8 +101,26 @@ def get_llm(settings: Annotated[Settings, Depends(get_settings)]) -> LLMProvider
         raise HTTPException(503, f"Cannot use the LLM: {exc}") from None
 
 
+def get_stt(settings: Annotated[Settings, Depends(get_settings)]) -> SpeechToText:
+    try:
+        return SarvamSTT(settings.sarvam_api_key, settings.sarvam_stt_model)
+    except SpeechError as exc:  # "SARVAM_API_KEY is not set"; never contains the key
+        raise HTTPException(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
+
+
+def get_tts(settings: Annotated[Settings, Depends(get_settings)]) -> TextToSpeech:
+    try:
+        return SarvamTTS(
+            settings.sarvam_api_key, settings.sarvam_tts_model, settings.sarvam_tts_speaker
+        )
+    except SpeechError as exc:
+        raise HTTPException(503, f"Cannot use speech: {exc}. {SPEECH_SETUP}") from None
+
+
 Pack = Annotated[tuple[Journey, Messages], Depends(get_pack)]
 LLM = Annotated[LLMProvider, Depends(get_llm)]
+STT = Annotated[SpeechToText, Depends(get_stt)]
+TTS = Annotated[TextToSpeech, Depends(get_tts)]
 Store = Annotated[SessionStore, Depends(get_store)]
 
 
@@ -93,6 +133,10 @@ class NewSession(BaseModel):
 
 class TextIn(BaseModel):
     text: str
+
+
+class SpeakIn(BaseModel):
+    what: Literal["question", "result_summary"]
 
 
 # ---- endpoints -------------------------------------------------------------------------------
@@ -122,17 +166,71 @@ def answer(
 ) -> dict[str, Any]:
     session = _live(store, session_id)
     _check_size(body.text, MAX_ANSWER_CHARS, "answer")
-    journey, messages = pack
     with _busy(session):
-        if not isinstance(session.turn, Asked):
-            raise HTTPException(409, "This conversation has ended. Start a new one.")
-        result = IntakeAgent(journey, messages, llm, session.lang).answer(session.turn, body.text)
-        if isinstance(result, ServiceUnavailable):  # keep the question: the user may retry
-            log.warning("LLM provider failed while reading an answer: %s", result.error)
-        else:
-            session.turn = result
-    log.info("answer read: %s", _kind(result))
-    return _turn_view(result, messages, session.lang)
+        result = _read_answer(session, body.text, pack, llm)
+    return _turn_view(result, pack[1], session.lang)
+
+
+@router.post("/session/{session_id}/voice-answer")
+def voice_answer(
+    session_id: str,
+    audio: Annotated[UploadFile, File()],
+    duration_s: Annotated[float, Form(ge=0)],
+    pack: Pack,
+    llm: LLM,
+    stt: STT,
+    store: Store,
+) -> dict[str, Any]:
+    """duration_s: the length the browser recorded. WAV is measured here instead; other
+    formats cannot be measured without a decoder, so the browser's figure is used."""
+    session = _live(store, session_id)
+    kind = base_type(audio.content_type or "")
+    try:
+        if kind not in SUPPORTED_AUDIO_TYPES:
+            raise HTTPException(415, "Send WAV, WebM, OGG or MP3 audio.")
+        data = audio.file.read(MAX_AUDIO_BYTES + 1)
+    finally:
+        audio.file.close()  # a spooled temporary file is deleted on close
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(413, "The recording is too large: at most 2 MB.")
+    seconds = duration_s
+    if kind in WAV_TYPES:
+        try:
+            seconds = wav_seconds(data)
+        except ValueError:
+            raise HTTPException(400, "Could not read the WAV recording.") from None
+    if seconds > MAX_AUDIO_SECONDS:
+        raise HTTPException(413, f"The recording is too long: at most {MAX_AUDIO_SECONDS:g} s.")
+    _, messages = pack
+    with _busy(session):
+        _require_question(session)  # before paying for speech-to-text
+        language_code, mode = STT_OPTIONS[session.lang]
+        try:
+            heard = stt.transcribe(data, kind, language_code, mode, audio_seconds=seconds)
+        except SpeechError as exc:  # keep the question and the try count
+            log.warning("speech-to-text failed: %s", exc)
+            text = getattr(messages.system["service_unavailable"], session.lang)
+            return {"type": "service_unavailable", "text": text, "heard": None}
+        finally:
+            del data  # the audio is not needed after this request
+        _check_size(heard, MAX_ANSWER_CHARS, "answer")
+        result = _read_answer(session, heard, pack, llm)  # the same path as typed text
+    return {**_turn_view(result, messages, session.lang), "heard": heard}
+
+
+@router.post("/session/{session_id}/speak")
+def speak(session_id: str, body: SpeakIn, pack: Pack, tts: TTS, store: Store) -> Response:
+    session = _live(store, session_id)
+    text_lang, language_code = TTS_OPTIONS[session.lang]
+    text = spoken_text(session.turn, body.what, pack[1], text_lang)
+    try:
+        audio = tts.speak(text, language_code)
+    except SpeechError as exc:
+        log.warning("text-to-speech failed: %s", exc)
+        unavailable = getattr(pack[1].system["service_unavailable"], session.lang)
+        raise HTTPException(503, unavailable) from None
+    log.info("spoke %s: %d characters", body.what, len(text))
+    return Response(audio, media_type="audio/wav")
 
 
 @router.post("/session/{session_id}/notice")
@@ -176,6 +274,48 @@ def _live(store: SessionStore, session_id: str) -> Session:
     if session is None:
         raise HTTPException(404, "Unknown or expired session. Start a new one.")
     return session
+
+
+def _require_question(session: Session) -> Asked:
+    if not isinstance(session.turn, Asked):
+        raise HTTPException(409, "This conversation has ended. Start a new one.")
+    return session.turn
+
+
+def _read_answer(session: Session, text: str, pack: tuple[Journey, Messages], llm: LLMProvider):
+    """Read one answer (typed or transcribed) into the session. Call holding its lock."""
+    journey, messages = pack
+    asked = _require_question(session)
+    result = IntakeAgent(journey, messages, llm, session.lang).answer(asked, text)
+    if isinstance(result, ServiceUnavailable):  # keep the question: the user may retry
+        log.warning("LLM provider failed while reading an answer: %s", result.error)
+    else:
+        session.turn = result
+    log.info("answer read: %s", _kind(result))
+    return result
+
+
+def spoken_text(turn: object, what: str, messages: Messages, lang: str) -> str:
+    """The messages.yaml text to read out, in lang (hi_deva or en). Raises 409 if there is
+    nothing of that kind to read now."""
+    if what == "question":
+        if not isinstance(turn, Asked):
+            raise HTTPException(409, "There is no question to read out now.")
+        question = getattr(messages.questions[turn.fact].text, lang)
+        if turn.reask is None:
+            return question
+        return f"{getattr(messages.system['reask'], lang)}\n{question}"
+    if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
+        raise HTTPException(409, "There is no result to read out yet.")
+    names = [
+        getattr(messages.notice.documents[item.requirement_id], lang)
+        for item in turn.explanations
+        if item.status is Status.CONFIRMED
+    ]
+    if not names:
+        raise HTTPException(409, "There is nothing to upload, so nothing to read out.")
+    title = getattr(messages.speech["upload_title"], lang).format(n=len(names))
+    return "\n".join([title, *names])
 
 
 def _check_size(text: str, limit: int, what: str) -> None:

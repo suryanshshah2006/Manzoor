@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
-from rules_helpers import notice_section, reply_section
+from rules_helpers import notice_section, reply_section, speech_section
 
 from manzoor_agents import (
     ESCALATION_REASON,
@@ -394,9 +394,11 @@ rules:
 TEXT = '{hi: "x", hi_deva: "x", en: "x"}'
 _NOTICE = json.dumps(notice_section(["q", "z"]))  # JSON is valid YAML
 _REPLY = json.dumps(reply_section())
+_SPEECH = json.dumps(speech_section())
 MESSAGES_YAML = f"""
 notice: {_NOTICE}
 reply: {_REPLY}
+speech: {_SPEECH}
 system: {{reask: {TEXT}, escalation: {TEXT}, notice_escalation: {TEXT},
   service_unavailable: {TEXT}}}
 questions:

@@ -697,3 +697,90 @@ speech:
     hi: "Yeh {n} upload karein"
     hi_deva: "ये {n} अपलोड करें"
     en: "Upload these {n}"
+
+# documents: the document check (manzoor_agents.documents). details: questions for the two
+# names it compares (plain text, kept in the session only, never used by the rules). types:
+# what each kind of document is called ({accepted}). verdicts: the headline of each result.
+# findings: why. The cite shown with them is the requirement's clause from documents.yaml.
+# Never "valid", "approved", "pakka": OK says only that the document looks like the right one.
+documents:
+  details:
+    applicant_name:
+      hi: "Aapka poora naam kya hai, bilkul waise jaise aapke documents par likha hai?"
+      hi_deva: "आपका पूरा नाम क्या है, बिलकुल वैसे जैसे आपके दस्तावेज़ों पर लिखा है?"
+      en: "What is your full name, exactly as it is written on your documents?"
+    owner_name:
+      hi: "Jagah ke maalik ka poora naam kya hai, bilkul waise jaise property tax ki raseed ya bijli ke bill par likha hai?"
+      hi_deva: "जगह के मालिक का पूरा नाम क्या है, बिलकुल वैसे जैसे प्रॉपर्टी टैक्स की रसीद या बिजली के बिल पर लिखा है?"
+      en: "What is the full name of the owner of the place, exactly as it is written on the property tax receipt or electricity bill?"
+  types:
+    property_tax_receipt: {hi: "property tax ki raseed", hi_deva: "प्रॉपर्टी टैक्स की रसीद", en: "property tax receipt"}
+    municipal_khata: {hi: "nagar nigam ki khata copy", hi_deva: "नगर निगम की खाता कॉपी", en: "municipal khata copy"}
+    electricity_bill: {hi: "bijli ka bill", hi_deva: "बिजली का बिल", en: "electricity bill"}
+    water_bill: {hi: "paani ka bill", hi_deva: "पानी का बिल", en: "water bill"}
+    consent_letter: {hi: "sahmati patra (consent letter)", hi_deva: "सहमति पत्र", en: "consent letter"}
+    identity_document: {hi: "pehchaan ka document", hi_deva: "पहचान का दस्तावेज़", en: "identity proof"}
+    rent_agreement: {hi: "rent agreement", hi_deva: "किरायानामा", en: "rent or lease agreement"}
+    other: {hi: "koi aur document", hi_deva: "कोई और दस्तावेज़", en: "another document"}
+  verdicts:
+    OK:
+      hi: "Yeh is item ke liye sahi document lagta hai."
+      hi_deva: "यह इस चीज़ के लिए सही दस्तावेज़ लगता है।"
+      en: "This looks like the right document for this item."
+    FIX:
+      hi: "Is document mein kuch theek karna hoga:"
+      hi_deva: "इस दस्तावेज़ में कुछ ठीक करना होगा:"
+      en: "Something needs fixing with this document:"
+    CHECK:
+      hi: "Ek baat check kar lijiye:"
+      hi_deva: "एक बात जाँच लीजिए:"
+      en: "Please check one thing:"
+    ASK_CA:
+      hi: "Is document ko kisi CA ko dikhana behtar hoga."
+      hi_deva: "इस दस्तावेज़ को किसी CA को दिखाना बेहतर होगा।"
+      en: "It is better to show this document to a CA."
+  findings:
+    not_legible:
+      hi: "Yeh document padhne laayak saaf nahi hai. Poore page ki ek saaf photo ya scan upload karein."
+      hi_deva: "यह दस्तावेज़ पढ़ने लायक़ साफ़ नहीं है। पूरे पेज की एक साफ़ फ़ोटो या स्कैन अपलोड करें।"
+      en: "This document is not clear enough to read. Please upload a clear photo or scan of the whole page."
+    maybe_unclear:
+      hi: "Yeh photo thodi dhundhli lag rahi hai. Officer ko saaf padhne mein dikkat ho sakti hai; ho sake to dobara saaf photo lein."
+      hi_deva: "यह फ़ोटो थोड़ी धुंधली लग रही है। अधिकारी को साफ़ पढ़ने में दिक्कत हो सकती है; हो सके तो दोबारा साफ़ फ़ोटो लें।"
+      en: "This photo looks a little blurred. The officer may find it hard to read; if you can, take a clearer photo."
+    wrong_type:
+      hi: "Yeh is item ke documents mein se nahi lagta ({accepted}). Agar aapko lagta hai ki yeh inke jaisa koi document hai, to ise kisi CA ko dikhayein."
+      hi_deva: "यह इस चीज़ के दस्तावेज़ों में से नहीं लगता ({accepted})। अगर आपको लगता है कि यह इनके जैसा कोई दस्तावेज़ है, तो इसे किसी CA को दिखाएँ।"
+      en: "This does not look like one of the documents for this item ({accepted}). If you think it is a similar document, show it to a CA."
+    name_missing:
+      hi: "Is document par {name} ka naam nahi mila. Is item ke liye document par {name} ka naam hona chahiye."
+      hi_deva: "इस दस्तावेज़ पर {name} का नाम नहीं मिला। इस चीज़ के लिए दस्तावेज़ पर {name} का नाम होना चाहिए।"
+      en: "We could not find the name {name} on this document. For this item, the document should show {name}."
+    name_spelling:
+      hi: "Is document par naam ki spelling thodi alag hai. Officer is par sawaal kar sakte hain; dekh lein ki yeh sahi vyakti ka hi hai."
+      hi_deva: "इस दस्तावेज़ पर नाम की स्पेलिंग थोड़ी अलग है। अधिकारी इस पर सवाल कर सकते हैं; देख लें कि यह सही व्यक्ति का ही है।"
+      en: "The name on this document is spelled slightly differently. The officer may ask about it; check that it is the right person."
+    no_name_seen:
+      hi: "Is document par koi naam padha nahi ja saka."
+      hi_deva: "इस दस्तावेज़ पर कोई नाम पढ़ा नहीं जा सका।"
+      en: "We could not read any name on this document."
+    old_date:
+      hi: "CBIC property tax ki latest raseed maangta hai. Yeh raseed pichhle financial year se pehle ki hai; check kar lijiye ki aapke paas isse nayi raseed nahi hai."
+      hi_deva: "CBIC प्रॉपर्टी टैक्स की ताज़ा रसीद माँगता है। यह रसीद पिछले वित्त वर्ष से पहले की है; जाँच लीजिए कि आपके पास इससे नई रसीद नहीं है।"
+      en: "CBIC asks for the latest property tax receipt. This one is from before the previous financial year; check you have no newer one."
+    no_date:
+      hi: "Is raseed par koi tareekh nahi dikhi. CBIC property tax ki latest raseed maangta hai; check kar lijiye ki yahi aapki sabse nayi raseed hai."
+      hi_deva: "इस रसीद पर कोई तारीख़ नहीं दिखी। CBIC प्रॉपर्टी टैक्स की ताज़ा रसीद माँगता है; जाँच लीजिए कि यही आपकी सबसे नई रसीद है।"
+      en: "We could not see a date on this receipt. CBIC asks for the latest property tax receipt; check this is your newest one."
+    odd_date:
+      hi: "Is document par likhi tareekh aaj ke baad ki hai."
+      hi_deva: "इस दस्तावेज़ पर लिखी तारीख़ आज के बाद की है।"
+      en: "The date on this document is after today."
+    instructions_in_document:
+      hi: "Is document mein ek line hai jo computer ke liye nirdesh jaisi lagti hai, document ka hissa nahi. Ise kisi CA ko dikhayein."
+      hi_deva: "इस दस्तावेज़ में एक लाइन है जो कंप्यूटर के लिए निर्देश जैसी लगती है, दस्तावेज़ का हिस्सा नहीं। इसे किसी CA को दिखाएँ।"
+      en: "This document has a line that looks like an instruction to a computer, not part of the document. Show it to a CA."
+    reading_unclear:
+      hi: "Yeh document theek se padha nahi ja saka."
+      hi_deva: "यह दस्तावेज़ ठीक से पढ़ा नहीं जा सका।"
+      en: "We could not read this document reliably."

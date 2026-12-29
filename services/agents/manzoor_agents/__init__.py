@@ -1,5 +1,15 @@
 """Manzoor orchestrator and agents."""
 
+from manzoor_agents.documents import (
+    DocumentCheck,
+    DocumentNames,
+    DocumentRefused,
+    Finding,
+    ImageMeasure,
+    MissingDetails,
+    measure_image,
+    read_document,
+)
 from manzoor_agents.intake import (
     ESCALATION_REASON,
     LANGUAGES,
@@ -42,6 +52,14 @@ from manzoor_agents.notice_reader import (
 from manzoor_agents.reply import LetterLine, OpenItem, ReplyDraft, draft_reply
 
 __all__ = [
+    "DocumentCheck",
+    "DocumentNames",
+    "DocumentRefused",
+    "Finding",
+    "ImageMeasure",
+    "MissingDetails",
+    "measure_image",
+    "read_document",
     "ESCALATION_REASON",
     "LANGUAGES",
     "MAX_TRIES",

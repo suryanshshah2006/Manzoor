@@ -1,4 +1,5 @@
-"""JSON Schemas for facts.yaml, rules.yaml and messages.yaml. Local only: no remote $ref."""
+"""JSON Schemas for facts.yaml, rules.yaml, documents.yaml and messages.yaml. Local only: no
+remote $ref."""
 
 from dataclasses import dataclass
 from typing import Any
@@ -37,6 +38,18 @@ FACTS_SCHEMA: dict[str, Any] = {
     },
 }
 
+_SOURCE = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["title", "clause", "url", "retrieved_on"],
+    "properties": {
+        "title": _TEXT,
+        "clause": _TEXT,
+        "url": {"type": "string", "pattern": "^https?://\\S+$"},
+        "retrieved_on": _ISO_DATE,
+    },
+}
+
 RULES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -64,17 +77,7 @@ RULES_SCHEMA: dict[str, Any] = {
                         "reason": _IDENT,
                     },
                 },
-                "source": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["title", "clause", "url", "retrieved_on"],
-                    "properties": {
-                        "title": _TEXT,
-                        "clause": _TEXT,
-                        "url": {"type": "string", "pattern": "^https?://\\S+$"},
-                        "retrieved_on": _ISO_DATE,
-                    },
-                },
+                "source": _SOURCE,
             },
         },
         "condition": {
@@ -120,6 +123,71 @@ RULES_SCHEMA: dict[str, Any] = {
             "required": ["fact"],
             "properties": {"fact": {"type": "string"}},
         },
+    },
+}
+
+# What the document reader may say a document is (the LLM picks one; it decides nothing).
+DOC_TYPES = (
+    "property_tax_receipt",
+    "municipal_khata",
+    "electricity_bill",
+    "water_bill",
+    "consent_letter",
+    "identity_document",
+    "rent_agreement",
+    "other",
+)
+# Plain-text details the user gives for the document check. Not facts: the rules never use them.
+DOCUMENT_DETAILS = ("applicant_name", "owner_name")
+
+DOCUMENTS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["image_quality", "requirements"],
+    "properties": {
+        "image_quality": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["min_side_px", "blurred_below", "unclear_below"],
+            "properties": {
+                "min_side_px": {"type": "integer", "minimum": 1},
+                "blurred_below": {"type": "number", "exclusiveMinimum": 0},
+                "unclear_below": {"type": "number", "exclusiveMinimum": 0},
+            },
+        },
+        "requirements": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": _IDENT,
+            "additionalProperties": {"$ref": "#/$defs/requirement"},
+        },
+    },
+    "$defs": {
+        "requirement": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["accepts", "names", "latest", "quote", "source"],
+            "properties": {
+                "accepts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": True,
+                    "items": {"enum": [t for t in DOC_TYPES if t != "other"]},
+                },
+                "names": {
+                    "type": "array",
+                    "uniqueItems": True,
+                    "items": {"enum": list(DOCUMENT_DETAILS)},
+                },
+                "latest": {
+                    "type": "array",
+                    "uniqueItems": True,
+                    "items": {"enum": list(DOC_TYPES)},
+                },
+                "quote": _TEXT,
+                "source": _SOURCE,
+            },
+        }
     },
 }
 
@@ -216,6 +284,23 @@ REPLY_OPEN_ITEMS: dict[str, OpenItemSpec] = {
     "ground_d_clarification": OpenItemSpec(_ITEM, True),
     "with_ca": OpenItemSpec(_ITEM, True),
 }
+# Document check: one headline per verdict, and the findings with their {names}. Only given
+# details ({name}) and type labels ({accepted}) go in: never anything read from a document.
+DOCUMENT_VERDICTS = ("OK", "FIX", "CHECK", "ASK_CA")
+DOCUMENT_FINDINGS: dict[str, frozenset[str]] = {
+    "not_legible": frozenset(),
+    "maybe_unclear": frozenset(),
+    "wrong_type": frozenset({"accepted"}),
+    "name_missing": frozenset({"name"}),
+    "name_spelling": frozenset(),
+    "no_name_seen": frozenset(),
+    "old_date": frozenset(),
+    "no_date": frozenset(),
+    "odd_date": frozenset(),
+    "instructions_in_document": frozenset(),
+    "reading_unclear": frozenset(),
+}
+
 # Exact phrases a banned-word check skips, each only in the one text named. NFC-compared.
 # Only one: it quotes para 8(vi) of CBIC Instruction 03/2025 word for word, in the letter to
 # the officer.
@@ -250,8 +335,19 @@ def _text_entries(keys: dict[str, Any]) -> dict[str, Any]:
 MESSAGES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["system", "questions", "explanations", "notice", "reply", "speech"],
+    "required": ["system", "questions", "explanations", "notice", "reply", "speech", "documents"],
     "properties": {
+        "documents": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["details", "types", "verdicts", "findings"],
+            "properties": {
+                "details": _text_entries(dict.fromkeys(DOCUMENT_DETAILS)),
+                "types": _text_entries(dict.fromkeys(DOC_TYPES)),
+                "verdicts": _text_entries(dict.fromkeys(DOCUMENT_VERDICTS)),
+                "findings": _text_entries(DOCUMENT_FINDINGS),
+            },
+        },
         "speech": {
             "type": "object",
             "additionalProperties": False,

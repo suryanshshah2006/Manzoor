@@ -19,6 +19,7 @@ dependencies = [
     "httpx",  # Sarvam speech API (no SDK)
     "python-multipart",  # FastAPI file uploads (voice answers)
     "websockets>=17",  # Sarvam realtime STT client; also lets uvicorn serve WebSockets
+    "pillow",  # document check: image size and sharpness; also tools/make_sample_docs.py
 ]
 
 [project.optional-dependencies]

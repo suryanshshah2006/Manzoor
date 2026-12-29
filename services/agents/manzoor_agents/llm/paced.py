@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from manzoor_agents.llm.base import LLMCall, LLMError, LLMProvider
+from manzoor_agents.llm.base import Attachment, LLMCall, LLMError, LLMProvider
 from manzoor_agents.llm.gemini import RATE_LIMITED
 
 LLM_GAP_S = 4.5  # Gemini free tier: 15 requests a minute; one per 4.5 s is 13.3 a minute
@@ -64,11 +64,17 @@ class PacedLLM:
         self._last = self._clock()
 
     def generate_json(
-        self, system_prompt: str, user_message: str, schema: dict[str, Any]
+        self,
+        system_prompt: str,
+        user_message: str,
+        schema: dict[str, Any],
+        attachment: Attachment | None = None,
     ) -> dict[str, Any]:
+        # The attachment is passed on only when there is one: providers without it still work.
+        extra = {} if attachment is None else {"attachment": attachment}
         self.pause()
         try:
-            return self.inner.generate_json(system_prompt, user_message, schema)
+            return self.inner.generate_json(system_prompt, user_message, schema, **extra)
         except LLMError as exc:
             if RATE_LIMITED not in str(exc):
                 raise
@@ -76,4 +82,4 @@ class PacedLLM:
         wait = DEFAULT_RETRY_DELAY_S if delay is None else delay
         self._say(f"      rate limited: waiting {wait:.0f} s as the API asks, then one more try")
         self.pause(wait)
-        return self.inner.generate_json(system_prompt, user_message, schema)
+        return self.inner.generate_json(system_prompt, user_message, schema, **extra)

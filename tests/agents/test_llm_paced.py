@@ -2,7 +2,7 @@
 
 import pytest
 
-from manzoor_agents.llm import FakeProvider, LLMError, PacedLLM
+from manzoor_agents.llm import Attachment, FakeProvider, LLMError, PacedLLM
 from manzoor_agents.llm.gemini import RATE_LIMITED
 from manzoor_agents.llm.paced import LLM_GAP_S, retry_delay
 
@@ -104,3 +104,24 @@ def test_other_llm_errors_are_not_retried() -> None:
 )
 def test_retry_delay(message, delay) -> None:
     assert retry_delay(message) == delay
+
+
+def test_an_attachment_is_passed_on_including_on_the_retry_after_a_429() -> None:
+    clock = Clock()
+    llm = paced([LLMError(RATE_LIMIT_TEXT), {"ok": True}], clock)
+    doc = Attachment(b"%PDF-", "application/pdf")
+    assert llm.generate_json("s", "u", {}, doc) == {"ok": True}
+    assert [r.attachment for r in llm.inner.requests] == ["application/pdf, 5 bytes"] * 2
+
+
+def test_no_attachment_keeps_providers_that_take_none_working() -> None:
+    class Old:
+        calls: list = []
+
+        def __init__(self, pause) -> None:
+            pass
+
+        def generate_json(self, system_prompt, user_message, schema):  # no attachment
+            return {"ok": True}
+
+    assert PacedLLM(Old, gap_s=0).generate_json("s", "u", {}) == {"ok": True}

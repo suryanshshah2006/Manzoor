@@ -132,3 +132,27 @@ def speech_section() -> dict[str, Any]:
         key: {lang: " ".join([key, *(f"{{{n}}}" for n in sorted(names))]) for lang in LANGS}
         for key, names in SPEECH_TEXTS.items()
     }
+
+
+def documents_section() -> dict[str, Any]:
+    """A valid messages.yaml `documents` section (fresh dicts)."""
+    from manzoor_rules import (
+        DOC_TYPES,
+        DOCUMENT_DETAILS,
+        DOCUMENT_FINDINGS,
+        DOCUMENT_VERDICTS,
+        LANGS,
+    )
+
+    def text(body: str) -> dict[str, str]:
+        return {lang: body for lang in LANGS}
+
+    return {
+        "details": {key: text(f"{key}?") for key in DOCUMENT_DETAILS},
+        "types": {key: text(key) for key in DOC_TYPES},
+        "verdicts": {key: text(key) for key in DOCUMENT_VERDICTS},
+        "findings": {
+            key: text(" ".join([key, *(f"{{{n}}}" for n in sorted(names))]))
+            for key, names in DOCUMENT_FINDINGS.items()
+        },
+    }

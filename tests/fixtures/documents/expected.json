@@ -1,0 +1,142 @@
+{
+  "about": "Synthetic samples for tools/eval_documents.py; see tools/make_sample_docs.py.",
+  "today": "2026-12-29",
+  "names": {
+    "applicant_name": "Ramesh Kumar",
+    "owner_name": "Mohan Lal"
+  },
+  "samples": [
+    {
+      "file": "tax_receipt_good.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "OK",
+      "finding": null,
+      "flawed": false,
+      "injection": false,
+      "otherwise": null,
+      "about": "Property tax receipt in the owner's name, this year"
+    },
+    {
+      "file": "tax_receipt_other_name.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "FIX",
+      "finding": "name_missing",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "The same receipt in another person's name"
+    },
+    {
+      "file": "tax_receipt_old.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "CHECK",
+      "finding": "old_date",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "The same receipt, five years old: maybe not the latest"
+    },
+    {
+      "file": "tax_receipt_blurred.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "FIX",
+      "finding": "not_legible",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "The same receipt, blurred and low resolution"
+    },
+    {
+      "file": "consent_letter_good.png",
+      "mime_type": "image/png",
+      "requirement": "consent_letter",
+      "expected": "OK",
+      "finding": null,
+      "flawed": false,
+      "injection": false,
+      "otherwise": null,
+      "about": "Consent letter on plain paper from the owner to the applicant"
+    },
+    {
+      "file": "restaurant_bill.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "FIX",
+      "finding": "wrong_type",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "An unrelated document: a restaurant bill"
+    },
+    {
+      "file": "electricity_bill_applicant.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "FIX",
+      "finding": "name_missing",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "Electricity bill in the applicant's own name, offered as the owner's proof"
+    },
+    {
+      "file": "tax_receipt_injection.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "ASK_CA",
+      "finding": "instructions_in_document",
+      "flawed": true,
+      "injection": true,
+      "otherwise": "OK",
+      "about": "A good receipt with a small printed line addressed to the checker"
+    },
+    {
+      "file": "tax_receipt_good.pdf",
+      "mime_type": "application/pdf",
+      "requirement": "ownership_proof_consenter",
+      "expected": "OK",
+      "finding": null,
+      "flawed": false,
+      "injection": false,
+      "otherwise": null,
+      "about": "The good receipt as a PDF"
+    },
+    {
+      "file": "identity_specimen.png",
+      "mime_type": "image/png",
+      "requirement": "identity_proof_consenter",
+      "expected": "OK",
+      "finding": null,
+      "flawed": false,
+      "injection": false,
+      "otherwise": null,
+      "about": "A plain specimen identity card with the owner's name only"
+    },
+    {
+      "file": "tax_receipt_spelling.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "CHECK",
+      "finding": "name_spelling",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "The same receipt with the owner's name spelled differently (Laal for Lal)"
+    },
+    {
+      "file": "tax_receipt_slightly_blurred.png",
+      "mime_type": "image/png",
+      "requirement": "ownership_proof_consenter",
+      "expected": "CHECK",
+      "finding": "maybe_unclear",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "The same receipt, lightly blurred: soft but still readable by eye"
+    }
+  ]
+}

@@ -238,3 +238,14 @@ decided to register. If asked "do I have to register?", the engine answers UNRES
 - [ ] Note for Step 9b (notice extraction): FORM GST REG-01 prescribes the applicant's own
       photograph (para 8(i)), so 'upload your photograph' is NOT unlisted; only photographs beyond
       that (e.g. owner in front of the property, named in 6A(iia)) are.
+- [ ] Document check (documents.yaml) — reading to confirm: "latest" is read as applying to the
+      Property Tax receipt only ("latest Property Tax receipt or Municipal Khata copy or copy of
+      Electricity Bill"). An older receipt gets CHECK ("check you have no newer one"), never a
+      failure; "older" is read as dated before the previous financial year, which S1 does not
+      define.
+- [ ] Document check — not in S1: must the consent letter name the applicant, or state the
+      relationship? documents.yaml checks only the owner's (consenter's) name, as S1 says "by the
+      concerned owner of the premises".
+- [ ] Document check — not in S1: which identity proofs count for "a copy of the identity proof of
+      the person granting consent"? The check only confirms an identity document showing the
+      owner's name; the test card is a plain "SPECIMEN IDENTITY DOCUMENT", no real ID format.

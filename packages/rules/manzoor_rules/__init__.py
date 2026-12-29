@@ -1,14 +1,23 @@
 """Manzoor deterministic rules engine (no LLM, no network, no randomness)."""
 
+from manzoor_rules.documents import (
+    DOCUMENTS_FILE,
+    DocumentRule,
+    ImageQuality,
+    load_document_rules,
+    load_image_quality,
+)
 from manzoor_rules.engine import evaluate, validate_facts
 from manzoor_rules.errors import InvalidFactsError, JourneyLoadError
 from manzoor_rules.loader import JOURNEYS_DIR, load_journey
 from manzoor_rules.logic import Tri
 from manzoor_rules.messages import (
     BANNED_WORDING,
+    DOCUMENT_BANNED_WORDING,
     LANGS,
     MESSAGES_FILE,
     NOTICE_BANNED_WORDING,
+    DocumentTexts,
     Explanation,
     LetterText,
     Messages,
@@ -34,6 +43,10 @@ from manzoor_rules.results import (
 )
 from manzoor_rules.schema import (
     ALLOWED_PHRASES,
+    DOC_TYPES,
+    DOCUMENT_DETAILS,
+    DOCUMENT_FINDINGS,
+    DOCUMENT_VERDICTS,
     NOTICE_FIXED,
     NOTICE_VERDICTS,
     REPLY_CHECKLIST,
@@ -45,6 +58,17 @@ from manzoor_rules.schema import (
 __all__ = [
     "ALLOWED_PHRASES",
     "BANNED_WORDING",
+    "DOC_TYPES",
+    "DOCUMENTS_FILE",
+    "DOCUMENT_BANNED_WORDING",
+    "DOCUMENT_DETAILS",
+    "DOCUMENT_FINDINGS",
+    "DOCUMENT_VERDICTS",
+    "DocumentRule",
+    "ImageQuality",
+    "DocumentTexts",
+    "load_document_rules",
+    "load_image_quality",
     "JOURNEYS_DIR",
     "LANGS",
     "MESSAGES_FILE",

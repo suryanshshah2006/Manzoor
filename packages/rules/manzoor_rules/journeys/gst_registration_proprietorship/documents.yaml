@@ -1,0 +1,67 @@
+# Which documents fit which requirement, for the document check (manzoor_agents.documents).
+# Hand-maintained. Checked on load by manzoor_rules.load_document_rules: every requirement must
+# be one of rules.yaml, `latest` only lists accepted types, every entry has a source. Each quote
+# is copied from docs/sources.md word for word (a test checks it): nothing here goes beyond it.
+#
+# accepts: document types that fit (the list, and "similar documents such as water bill").
+#   "any document prescribed under the State or the local laws" cannot be recognised by type:
+#   such a document is read as "other" and the person is told to show it to a CA.
+# names: details the document must show (owner_name, applicant_name; plain text, session only).
+# latest: types the source asks for the latest one of ("latest Property Tax receipt").
+
+# image_quality: the deterministic image check (PNG / JPEG only; PDFs are not measured), run
+# before the document is read. Not from any source: calibrated on the synthetic samples
+# (tools/make_sample_docs.py). Sharpness = the median, over 64 px tiles that have content,
+# of the variance of Pillow's FIND_EDGES on the greyscale image (scaled down to a 1000 px
+# shorter side first). Measured: sharp samples 2905-3201, tax_receipt_blurred 2.4.
+#   shorter side < min_side_px or sharpness < blurred_below -> not_legible (FIX, no LLM call)
+#   sharpness < unclear_below                              -> maybe_unclear (CHECK)
+image_quality:
+  min_side_px: 600
+  blurred_below: 50
+  unclear_below: 1000
+
+requirements:
+  ownership_proof_consenter:
+    accepts: [property_tax_receipt, municipal_khata, electricity_bill, water_bill]
+    names: [owner_name]
+    latest: [property_tax_receipt]
+    quote: "any one of the documents as mentioned in list of documents appended to FORM GST REG-01 in support of ownership of the premises of the consenter should suffice. The list includes latest Property Tax receipt or Municipal Khata copy or copy of Electricity Bill. Any one of these documents or similar documents such as water bill or any document prescribed under the State or the local laws which clearly establishes the ownership of the premises by the consenter should suffice"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iii)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  consent_letter:
+    accepts: [consent_letter]
+    names: [owner_name]
+    latest: []
+    quote: "a consent letter in plain paper by the concerned owner of the premises"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iii)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  identity_proof_consenter:
+    accepts: [identity_document]
+    names: [owner_name]
+    latest: []
+    quote: "a copy of the identity proof of the person granting consent"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iii)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  ownership_proof_applicant:
+    accepts: [property_tax_receipt, municipal_khata, electricity_bill, water_bill]
+    names: [applicant_name]
+    latest: [property_tax_receipt]
+    quote: "The list includes latest Property Tax receipt or Municipal Khata copy or copy of Electricity Bill of the owner. In this regard, it is to be noted that any one of the documents mentioned in the said list or any similar document such as water bill or any other document prescribed under the State or the local laws which clearly establishes the ownership of the premises submitted by the applicant should suffice."
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(i)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"

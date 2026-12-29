@@ -80,3 +80,15 @@ priced in US dollars); without it the LLM cost is shown in USD only.
 ```powershell
 python tools/cost_case.py   # table per step, total per case, cases per Rs 100; writes eval/cost/results.md
 ```
+
+Document check (LIVE, billed): one Gemini call per synthetic sample document (Ramesh's para
+6A(iii) case), then deterministic checks from the journey's `documents.yaml`. Before any call, a
+PNG / JPEG is measured with Pillow (size and sharpness; thresholds in `documents.yaml`
+`image_quality`): a clearly blurred or small image is FIX without a call, a borderline one gets
+CHECK. Make the samples first (needs Pillow); they are marked "SAMPLE - synthetic, not a real
+document" and use invented names only.
+
+```powershell
+python tools/make_sample_docs.py   # writes tests/fixtures/documents/ and expected.json
+python tools/eval_documents.py     # PASS / SAFE / OVERCLAIM / FAIL per sample; writes eval/documents/results.md
+```

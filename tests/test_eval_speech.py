@@ -95,15 +95,10 @@ def test_the_shipped_manifest_and_folders(ev, pack, tmp_path) -> None:
     lines = (ev.EVAL_DIR / "manifest.csv").read_text(encoding="utf-8").splitlines()[1:]
     files = [line.split(",", 1)[0] for line in lines]
     assert files == [f"{n:02d}.m4a" for n in range(1, 13)]
-    folders = ev.load_folders(ev.EVAL_DIR / "folders.csv")
-    assert [(f.name, f.speaker, f.noise) for f in folders] == [
-        (".", "S1", "quiet"),
-        ("s1", "S1", "noisy"),
-        ("s2", "S2", "noisy"),
-        ("s3", "S3", "quiet"),
-        ("s4", "S4", "noisy"),
-    ]
-    assert folders[2].note == "traffic"
+    shipped = ev.load_folders(ev.EVAL_DIR / "folders.csv")  # yours to edit: it only has to load
+    assert shipped and all(f.speaker in ev.SPEAKERS and f.noise in ev.NOISE for f in shipped)
+    layout = ".,S1,quiet,\ns1,S1,noisy,\ns2,S2,noisy,traffic\ns3,S3,quiet,\ns4,S4,noisy,\n"
+    folders = ev.load_folders(folders_csv(tmp_path, layout))
     # Recorded here: the audio folder itself, s2 and s3; s1 and s4 do not exist (optional).
     names = files + [f"s2/{f}" for f in files] + [f"s3/{f}" for f in files]
     path, audio = manifest(tmp_path, "\n".join(lines) + "\n", ())

@@ -1,5 +1,6 @@
 """Load and validate a journey's messages.yaml: system texts, questions per fact, explanations,
-the notice texts of the REG-03 checker and the texts of the REG-04 reply draft.
+the notice texts of the REG-03 checker, the texts of the REG-04 reply draft and the texts of
+the document check.
 
 Loading and checking only. Nothing here renders, fills in or chooses text.
 """
@@ -22,6 +23,7 @@ from manzoor_rules.loader import _read_yaml, _schema_problems
 from manzoor_rules.model import FactType, Journey
 from manzoor_rules.schema import (
     ALLOWED_PHRASES,
+    DOCUMENT_FINDINGS,
     MESSAGES_SCHEMA,
     NOTICE_FIXED,
     NOTICE_VERDICTS,
@@ -79,25 +81,33 @@ NOTICE_BANNED_WORDING: tuple[str, ...] = (
 )
 
 
+# Also banned in document-check texts: a document check never calls a document valid.
+DOCUMENT_BANNED_WORDING: tuple[str, ...] = (r"\bvalid", r"\binvalid", "वैध", "वैलिड")
+
+
 def _compile(patterns: tuple[str, ...]) -> list[re.Pattern[str]]:
     return [re.compile(unicodedata.normalize("NFC", p), re.IGNORECASE) for p in patterns]
 
 
 _BANNED = _compile(BANNED_WORDING)
 _NOTICE_BANNED = _BANNED + _compile(NOTICE_BANNED_WORDING)
+_DOCUMENT_BANNED = _BANNED + _compile(DOCUMENT_BANNED_WORDING)
 
 
 BLANK = re.compile(r"\[[^\[\]]+\]")  # a [bracketed blank] in the reply letter
 
 
-def find_banned_wording(text: str, notice: bool = False, allowed: str | None = None) -> list[str]:
-    """Every banned word found in text (as written there). notice=True adds the notice list.
+def find_banned_wording(
+    text: str, notice: bool = False, allowed: str | None = None, document: bool = False
+) -> list[str]:
+    """Every banned word found in text (as written there). notice=True adds the notice list,
+    document=True the document-check list.
     allowed: one exact phrase (NFC-compared) that is skipped where it appears; every other
     occurrence of a banned word in text is still found."""
     normal = unicodedata.normalize("NFC", text)
     if allowed is not None:
         normal = normal.replace(unicodedata.normalize("NFC", allowed), " ")
-    patterns = _NOTICE_BANNED if notice else _BANNED
+    patterns = _NOTICE_BANNED if notice else _DOCUMENT_BANNED if document else _BANNED
     return [m.group(0) for pattern in patterns for m in pattern.finditer(normal)]
 
 
@@ -170,6 +180,22 @@ class Reply:
 
 
 @dataclass(frozen=True)
+class DocumentTexts:
+    """The document check's texts: the questions for the plain-text details (names), a label
+    per document type, a headline per verdict and the text of each finding."""
+
+    details: Mapping[str, Text]  # exactly DOCUMENT_DETAILS
+    types: Mapping[str, Text]  # exactly DOC_TYPES
+    verdicts: Mapping[str, Text]  # exactly DOCUMENT_VERDICTS
+    findings: Mapping[str, Text]  # exactly DOCUMENT_FINDINGS, with their {names}
+
+    def all_texts(self) -> Iterator[tuple[str, Text]]:
+        for group in ("details", "types", "verdicts", "findings"):
+            for key, text in getattr(self, group).items():
+                yield f"documents.{group}.{key}", text
+
+
+@dataclass(frozen=True)
 class Messages:
     questions: Mapping[str, Question]
     explanations: Mapping[str, Explanation]
@@ -178,6 +204,7 @@ class Messages:
     notice: Notice
     reply: Reply
     speech: Mapping[str, Text]  # exactly SPEECH_TEXTS: texts only text-to-speech reads out
+    documents: DocumentTexts
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
         """(where, text) for every system text, question, answer label, explanation and
@@ -193,6 +220,7 @@ class Messages:
         yield from self.notice.all_texts()
         for key, text in self.speech.items():
             yield f"speech.{key}", text
+        yield from self.documents.all_texts()
 
 
 def load_messages(path: str | Path, journey: Journey) -> Messages:
@@ -225,6 +253,12 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         notice=_notice(doc["notice"]),
         reply=_reply(doc["reply"]),
         speech=MappingProxyType({key: _text(raw) for key, raw in doc["speech"].items()}),
+        documents=DocumentTexts(
+            *(
+                MappingProxyType({k: _text(v) for k, v in doc["documents"][group].items()})
+                for group in ("details", "types", "verdicts", "findings")
+            )
+        ),
     )
     problems += _notice_problems(messages.notice, journey)
     problems += _reply_problems(messages.reply)
@@ -232,13 +266,18 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         where = f"{MESSAGES_FILE}: speech.{key}"
         problems += _placeholder_problems(where, text, SPEECH_TEXTS[key])
         problems += _missing_placeholder_problems(where, text, SPEECH_TEXTS[key])
+    for where, text in messages.documents.all_texts():
+        names = DOCUMENT_FINDINGS.get(where.removeprefix("documents.findings."), frozenset())
+        problems += _placeholder_problems(f"{MESSAGES_FILE}: {where}", text, names)
+        problems += _missing_placeholder_problems(f"{MESSAGES_FILE}: {where}", text, names)
     texts = [
         (where, lang, getattr(text, lang)) for where, text in messages.all_texts() for lang in LANGS
     ]
     for where, lang, value in [*texts, *messages.reply.all_texts()]:
         strict = where.startswith(("notice.", "reply."))  # no accusing words either
+        document = where.startswith("documents.")  # never "valid" either
         allowed = ALLOWED_PHRASES.get((where, lang))
-        for word in find_banned_wording(value, notice=strict, allowed=allowed):
+        for word in find_banned_wording(value, strict, allowed, document):
             problems.append(f"{MESSAGES_FILE}: {where}.{lang}: banned wording {word!r}")
     if problems:
         raise JourneyLoadError(problems)

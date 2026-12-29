@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rules_helpers import notice_section, reply_section, speech_section, write_journey
+from rules_helpers import (
+    documents_section,
+    notice_section,
+    reply_section,
+    speech_section,
+    write_journey,
+)
 
 from manzoor_rules import (
     ALLOWED_PHRASES,
@@ -286,6 +292,7 @@ def _base_messages() -> dict:
         "notice": notice_section(["req1"]),
         "reply": reply_section(),
         "speech": speech_section(),
+        "documents": documents_section(),
     }
 
 
@@ -649,3 +656,83 @@ def test_spoken_upload_title_matches_the_page_label(ppob) -> None:
         "NFC", "ये {n} अपलोड करें"
     )
     assert ("speech.upload_title", title) in list(messages.all_texts())
+
+
+# ---- documents: the document check's texts ---------------------------------------------------
+
+
+def test_document_texts_are_all_there_in_three_forms(ppob) -> None:
+    from manzoor_rules import DOC_TYPES, DOCUMENT_DETAILS, DOCUMENT_FINDINGS, DOCUMENT_VERDICTS
+
+    _, messages = ppob
+    docs = messages.documents
+    assert tuple(docs.details) == DOCUMENT_DETAILS and tuple(docs.types) == DOC_TYPES
+    assert tuple(docs.verdicts) == DOCUMENT_VERDICTS
+    assert tuple(docs.findings) == tuple(DOCUMENT_FINDINGS)
+    for where, text in docs.all_texts():
+        assert where.startswith("documents.") and all(getattr(text, lang) for lang in LANGS)
+        assert (where, text) in list(messages.all_texts())
+
+
+def test_ok_says_only_that_it_looks_like_the_right_document(ppob) -> None:
+    _, messages = ppob
+    ok = messages.documents.verdicts["OK"]
+    assert ok.en == "This looks like the right document for this item."
+    assert ok.hi == "Yeh is item ke liye sahi document lagta hai."
+    for text in messages.documents.verdicts.values():
+        for lang in LANGS:
+            assert not find_banned_wording(getattr(text, lang), document=True)
+
+
+def test_the_latest_receipt_texts_say_check_never_fail(ppob) -> None:
+    _, messages = ppob
+    old = messages.documents.findings["old_date"]
+    assert old.en == (
+        "CBIC asks for the latest property tax receipt. This one is from before the previous"
+        " financial year; check you have no newer one."
+    )
+
+
+@pytest.mark.parametrize(
+    "text", ["This is a valid document", "VALID copy", "yeh valid hai", "यह वैध दस्तावेज़ है", "invalid"]
+)
+def test_valid_is_banned_in_document_texts_only(text: str) -> None:
+    assert find_banned_wording(text, document=True)
+    assert not find_banned_wording(text)  # elsewhere CBIC's own "valid" may be quoted
+
+
+def _docs(change):
+    def apply(doc):
+        change(doc["documents"])
+
+    return _mutated(apply)
+
+
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        (
+            _docs(lambda d: d["verdicts"]["OK"].update(en="This document is valid")),
+            "documents.verdicts.OK.en: banned wording 'valid'",
+        ),
+        (
+            _docs(lambda d: d["verdicts"]["OK"].update(hi="Pakka sahi hai")),
+            "documents.verdicts.OK.hi: banned wording 'Pakka'",
+        ),
+        (
+            _docs(lambda d: d["findings"]["name_missing"].update(en="No name here")),
+            "documents.findings.name_missing.en: must use {name}",
+        ),
+        (
+            _docs(lambda d: d["findings"]["not_legible"].update(en="Blurred {date}")),
+            "documents.findings.not_legible.en",
+        ),
+        (_docs(lambda d: d["findings"].pop("odd_date")), "'odd_date' is a required property"),
+        (_docs(lambda d: d["types"].update(pan_card=dict(TEXT))), "Additional properties"),
+        (_docs(lambda d: d.pop("details")), "'details' is a required property"),
+    ],
+)
+def test_refuses_bad_document_texts(tmp_path: Path, messages, expected: str) -> None:
+    with pytest.raises(JourneyLoadError) as info:
+        _load(tmp_path, messages)
+    assert any(expected in p for p in info.value.problems), info.value.problems

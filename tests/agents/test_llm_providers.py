@@ -11,7 +11,7 @@ from google.genai import errors, types
 from pydantic import SecretStr
 
 from manzoor_agents import IntakeAgent, ServiceUnavailable
-from manzoor_agents.llm import FakeProvider, GeminiProvider, LLMError
+from manzoor_agents.llm import Attachment, FakeProvider, GeminiProvider, LLMError
 from manzoor_agents.llm.gemini import (
     MAX_ATTEMPTS,
     RETRY_WAITS_S,
@@ -412,3 +412,39 @@ def test_retries_reach_service_unavailable_only_at_the_end() -> None:
     assert isinstance(result, ServiceUnavailable)
     assert "503 UNAVAILABLE" in result.error and result.error.endswith("(after 3 attempts)")
     assert len(provider.calls) == 3
+
+
+# ---- attachments (a document to read) ------------------------------------------------------
+
+
+def test_an_attachment_is_sent_inline_before_the_message() -> None:
+    models = StubModels(reply('{"ok": true}'))
+    doc = Attachment(b"%PDF-1.4 sample", "application/pdf")
+    assert gemini(models).generate_json("sys", "Read it.", SCHEMA, doc) == {"ok": True}
+    part, message = models.kwargs["contents"]
+    assert message == "Read it."
+    assert part.inline_data.data == b"%PDF-1.4 sample"
+    assert part.inline_data.mime_type == "application/pdf"
+
+
+def test_without_an_attachment_only_the_message_is_sent() -> None:
+    models = StubModels(reply('{"ok": true}'))
+    gemini(models).generate_json("sys", "u", SCHEMA)
+    assert models.kwargs["contents"] == "u"
+
+
+def test_an_attachment_never_shows_its_bytes() -> None:
+    doc = Attachment(b"\x89PNG secret pixels", "image/png")
+    assert repr(doc) == "Attachment(image/png, 18 bytes)" and "secret" not in repr(doc)
+    fake = FakeProvider([{"a": 1}, {"b": 2}])
+    fake.generate_json("s", "u", SCHEMA, doc)
+    fake.generate_json("s", "u", SCHEMA)
+    assert [r.attachment for r in fake.requests] == ["image/png, 18 bytes", None]
+
+
+def test_a_failed_call_with_an_attachment_names_neither_key_nor_file() -> None:
+    models = StubModels(error=RuntimeError(f"bad request for key {KEY}"))
+    doc = Attachment(b"%PDF- the document text", "application/pdf")
+    with pytest.raises(LLMError) as caught:
+        gemini(models).generate_json("s", "u", SCHEMA, doc)
+    assert KEY not in str(caught.value) and "document text" not in str(caught.value)

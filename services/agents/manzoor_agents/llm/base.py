@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
@@ -25,9 +25,26 @@ class LLMCall:
     cost_usd: float | None = None  # None if not priced: no usage counts, or no price known
 
 
+@dataclass(frozen=True)
+class Attachment:
+    """One file sent inline with a request (a document to read). Never logged: its repr shows
+    the type and size only. Callers drop it after the call; providers keep no copy."""
+
+    data: bytes = field(repr=False)
+    mime_type: str
+
+    def __repr__(self) -> str:
+        return f"Attachment({self.mime_type}, {len(self.data)} bytes)"
+
+
 class LLMProvider(Protocol):
     def generate_json(
-        self, system_prompt: str, user_message: str, schema: dict[str, Any]
+        self,
+        system_prompt: str,
+        user_message: str,
+        schema: dict[str, Any],
+        attachment: Attachment | None = None,
     ) -> dict[str, Any]:
-        """Return the model's structured output, parsed into a dict that should match schema."""
+        """Return the model's structured output, parsed into a dict that should match schema.
+        attachment: a file the model reads with the message (only where a caller needs it)."""
         ...  # pragma: no cover - protocol

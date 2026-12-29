@@ -26,7 +26,7 @@ from google import genai
 from google.genai import types
 from pydantic import SecretStr
 
-from manzoor_agents.llm.base import LLMCall, LLMError
+from manzoor_agents.llm.base import Attachment, LLMCall, LLMError
 
 TIMEOUT_MS = 20_000  # never wait forever: 20 seconds per request
 # Extraction is simple: little thinking. MINIMAL is the SDK's lowest level, but the live API
@@ -103,8 +103,14 @@ class GeminiProvider:
         return f"GeminiProvider(model={self.model!r})"
 
     def generate_json(
-        self, system_prompt: str, user_message: str, schema: dict[str, Any]
+        self,
+        system_prompt: str,
+        user_message: str,
+        schema: dict[str, Any],
+        attachment: Attachment | None = None,
     ) -> dict[str, Any]:
+        """attachment: sent inline before the message (types.Part.from_bytes), e.g. a PNG,
+        JPEG or PDF to read. Not kept after the call."""
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
             response_mime_type="application/json",
@@ -113,13 +119,17 @@ class GeminiProvider:
             thinking_config=types.ThinkingConfig(thinking_level=self.thinking_level),
             http_options=types.HttpOptions(timeout=TIMEOUT_MS),  # also per request
         )
+        contents: Any = user_message
+        if attachment is not None:
+            part = types.Part.from_bytes(data=attachment.data, mime_type=attachment.mime_type)
+            contents = [part, user_message]
         waits = iter(RETRY_WAITS_S)
         attempt = 1
         while True:
             start = time.perf_counter()
             try:
                 response = self._client.models.generate_content(
-                    model=self.model, contents=user_message, config=config
+                    model=self.model, contents=contents, config=config
                 )
                 break
             except Exception as exc:  # anything from the SDK: retried or reported, no key

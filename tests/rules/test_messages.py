@@ -56,12 +56,20 @@ def test_every_fact_has_a_question_in_all_three_forms(ppob) -> None:
             assert all(getattr(label, lang).strip() for lang in LANGS), name
 
 
-def test_system_texts_are_exactly_the_four_reviewed_ones(ppob) -> None:
+def test_system_texts_are_exactly_the_five_reviewed_ones(ppob) -> None:
     _, messages = ppob
     assert (
         tuple(messages.system)
         == SYSTEM_KEYS
-        == ("reask", "escalation", "notice_escalation", "service_unavailable")
+        == ("reask", "name_reask", "escalation", "notice_escalation", "service_unavailable")
+    )
+    name = messages.system["name_reask"]
+    assert (name.hi, name.en) == (
+        "Kripya poora naam batayein, jaise document par likha hai, jaise Ramesh Kumar.",
+        "Please say the full name as it is written on the document, for example Ramesh Kumar.",
+    )
+    assert unicodedata.normalize("NFC", name.hi_deva) == unicodedata.normalize(
+        "NFC", "कृपया पूरा नाम बताएँ, जैसा दस्तावेज़ पर लिखा है, जैसे रमेश कुमार।"
     )
     notice = messages.system["notice_escalation"]
     assert notice.hi == "Is notice ko kisi CA ke saath padhna behtar hoga."

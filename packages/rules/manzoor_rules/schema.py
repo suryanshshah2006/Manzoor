@@ -204,7 +204,8 @@ DOCUMENTS_SCHEMA: dict[str, Any] = {
 _TEXT_FIELDS = {"hi": _TEXT, "hi_deva": _TEXT, "en": _TEXT}
 _LANGS = ["hi", "hi_deva", "en"]
 _STR_KEYS = {"type": "string"}
-SYSTEM_KEYS = ("reask", "escalation", "notice_escalation", "service_unavailable")
+# name_reask: before a name question asked again (the answer was not a usable name).
+SYSTEM_KEYS = ("reask", "name_reask", "escalation", "notice_escalation", "service_unavailable")
 # Texts read out by text-to-speech (beyond questions and document names), with their {names}.
 SPEECH_TEXTS: dict[str, frozenset[str]] = {"upload_title": frozenset({"n"})}
 

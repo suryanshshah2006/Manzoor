@@ -21,6 +21,7 @@ written to disk, logged or kept. The session keeps only requirement -> verdict +
 from __future__ import annotations
 
 import logging
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -636,15 +637,49 @@ def _next_detail(session: Session) -> str | None:
     return next(missing, None)
 
 
+def _plain(text: str) -> str:
+    """NFC, lower case, every character that is not a letter, mark, digit or space dropped."""
+    text = unicodedata.normalize("NFC", text).casefold()
+    return " ".join("".join(c for c in text if c.isalnum() or c.isspace() or _is_mark(c)).split())
+
+
+def _is_mark(char: str) -> bool:
+    return unicodedata.category(char).startswith("M")  # Devanagari vowel signs, anusvara etc.
+
+
+# Answers to a name question that are not a name: yes / no / don't know and fillers, compared
+# after _plain (lower case, NFC, punctuation dropped, spaces tidied).
+NOT_A_NAME = frozenset(
+    _plain(word)
+    for word in (
+        "haan", "ha", "haa", "ji", "ji haan", "nahi", "na", "ok", "okay", "yes", "no",
+        "pata nahi", "maloom nahi", "हाँ", "हां", "जी", "नहीं", "पता नहीं",
+        "haan ji", "haanji", "ha ji", "theek hai", "thik hai", "achha", "accha", "sahi hai",
+        "हाँ जी", "ठीक है", "अच्छा", "सही है",
+    )
+)  # fmt: skip
+
+
+def is_name(name: str) -> bool:
+    """Deterministic: a usable name has a word of 2+ letters, no digit, and is not a
+    yes / no / filler answer (NOT_A_NAME)."""
+    if any(c.isdigit() for c in name):
+        return False
+    if not any(sum(c.isalpha() for c in word) >= 2 for word in name.split()):
+        return False
+    return _plain(name) not in NOT_A_NAME
+
+
 def _read_detail(session: Session, text: str, messages: Messages, via: str):
-    """A name for the document check: kept as given (spaces tidied), never logged. Empty or
-    longer than MAX_NAME_CHARS: asked again."""
+    """A name for the document check: kept as given (spaces tidied), never logged. Empty,
+    longer than MAX_NAME_CHARS or not a name (is_name): asked again with name_reask, no
+    LLM call."""
     key = session.asking
     assert key is not None
     name = " ".join(text.split())
-    if not name or len(name) > MAX_NAME_CHARS:
+    if not name or len(name) > MAX_NAME_CHARS or not is_name(name):
         log.info("detail read (%s): %s, asked again", via, key)
-        reask = getattr(messages.system["reask"], session.lang)
+        reask = getattr(messages.system["name_reask"], session.lang)
         return DetailAsked(key, _detail_question(key, messages, session.lang), reask)
     session.names = replace(session.names, **{key: name})
     session.asking = _next_detail(session)
@@ -666,7 +701,7 @@ def _detail_turn(session: Session, messages: Messages) -> DetailAsked | DetailsD
 def detail_text(key: str, reask: bool, messages: Messages, lang: str) -> str:
     """A name question to read out, with the re-ask line first if that bubble showed it."""
     question = _detail_question(key, messages, lang)
-    return f"{getattr(messages.system['reask'], lang)}\n{question}" if reask else question
+    return f"{getattr(messages.system['name_reask'], lang)}\n{question}" if reask else question
 
 
 def check_text(rule: DocumentRule, record: CheckRecord, messages: Messages, lang: str) -> str:

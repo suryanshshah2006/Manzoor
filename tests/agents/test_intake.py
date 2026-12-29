@@ -488,7 +488,7 @@ documents: {_DOCUMENTS}
 notice: {_NOTICE}
 reply: {_REPLY}
 speech: {_SPEECH}
-system: {{reask: {TEXT}, escalation: {TEXT}, notice_escalation: {TEXT},
+system: {{reask: {TEXT}, name_reask: {TEXT}, escalation: {TEXT}, notice_escalation: {TEXT},
   service_unavailable: {TEXT}}}
 questions:
   a: {{hi: "A hi?", hi_deva: "A deva?", en: "A en?", answers: {{"true": {TEXT}, "false": {TEXT}}}}}

@@ -1842,17 +1842,66 @@ def test_a_name_is_kept_tidied_in_the_session_without_the_llm(client, llm, store
     assert store.get(session).asking is None and len(llm.requests) == asked
 
 
-@pytest.mark.parametrize("text", ["   ", "M" * 101])
-def test_a_blank_or_too_long_name_is_asked_again(client, llm, store, text) -> None:
+NOT_NAMES = [
+    "   ",
+    "M" * 101,
+    # yes / no / filler, in any case, with punctuation and extra spaces
+    *("haan", "ha", "haa", "ji", "ji haan", "nahi", "na", "ok", "okay", "yes", "no"),
+    *("pata nahi", "maloom nahi", "हाँ", "हां", "जी", "नहीं", "पता नहीं"),
+    *("haan ji", "haanji", "ha ji", "theek hai", "thik hai", "achha", "accha", "sahi hai"),
+    *("हाँ जी", "ठीक है", "अच्छा", "सही है"),
+    *("Haan ji.", "Theek hai!", "Achha...", "  Sahi   hai  ", "ठीक है।"),
+    *("Haan.", "HAAN!", "  Ji,   haan  ", "OK", "Okay?", "Yes.", "Pata nahi...", "नहीं।"),
+    "हा\u0901",  # हाँ typed with a separate candrabindu: the same after NFC
+    # no word of two letters or more
+    *("A", "R K", "म", "a . b"),
+    # digits, also Devanagari ones
+    *("Ramesh 2", "Mohan Lal 12", "R2D2", "रमेश ४"),
+]
+
+
+@pytest.mark.parametrize("text", NOT_NAMES)
+def test_an_answer_that_is_not_a_name_is_asked_again_without_the_llm(
+    client, llm, store, text
+) -> None:
     _, messages = web.get_pack()
     session = decided(client, llm)
+    asked = len(llm.requests)
     turn = client.post(f"/api/session/{session}/answer", json={"text": text}).json()
     assert turn == {
         "type": "question",
         "detail": "owner_name",
         "question": messages.documents.details["owner_name"].hi,
-        "reask": messages.system["reask"].hi,
+        "reask": messages.system["name_reask"].hi,
     }
+    assert store.get(session).names.owner_name is None and store.get(session).asking
+    assert len(llm.requests) == asked
+
+
+@pytest.mark.parametrize("lang", ["hi", "hi_deva", "en"])
+def test_the_name_reask_comes_in_the_sessions_language(client, llm, lang) -> None:
+    _, messages = web.get_pack()
+    session = decided(client, llm, lang)
+    turn = client.post(f"/api/session/{session}/answer", json={"text": "haan"}).json()
+    assert turn["reask"] == getattr(messages.system["name_reask"], lang)
+
+
+@pytest.mark.parametrize(
+    "name", ["Ramesh Kumar", "मोहन लाल", "Mohan Lal", "Faiz Khan", "Ji Hoon", "Naina", "O. P. Jain"]
+)
+def test_real_names_are_kept(client, llm, store, name) -> None:
+    session = decided(client, llm)
+    turn = client.post(f"/api/session/{session}/answer", json={"text": name}).json()
+    assert turn == {"type": "details_done"}
+    assert store.get(session).names.owner_name == name
+
+
+def test_a_spoken_filler_is_asked_again_too(client, llm, stt, store) -> None:
+    _, messages = web.get_pack()
+    session = decided(client, llm)
+    stt._transcripts.append("Ji haan.")
+    turn = say(client, session).json()
+    assert turn["reask"] == messages.system["name_reask"].hi and turn["heard"] == "Ji haan."
     assert store.get(session).names.owner_name is None
 
 
@@ -2144,7 +2193,7 @@ def test_a_name_question_is_read_aloud(client, llm, tts) -> None:
     assert tts.requests[-1].text == messages.documents.details["owner_name"].en
     client.post(f"/api/session/{session}/speak", json={**speak_detail, "reask": True})
     assert tts.requests[-1].text == (
-        f"{messages.system['reask'].en}\n{messages.documents.details['owner_name'].en}"
+        f"{messages.system['name_reask'].en}\n{messages.documents.details['owner_name'].en}"
     )
     unknown = {"what": "detail", "fact": "pan_number"}
     assert client.post(f"/api/session/{session}/speak", json=unknown).status_code == 422

@@ -10,6 +10,10 @@ system:
     hi: "Maaf kijiye, yeh saaf nahi hua. Ek baar phir bataiye:"
     hi_deva: "माफ़ कीजिए, यह साफ़ नहीं हुआ। एक बार फिर बताइए:"
     en: "Sorry, that wasn't clear. Please tell me once more:"
+  name_reask:
+    hi: "Kripya poora naam batayein, jaise document par likha hai, jaise Ramesh Kumar."
+    hi_deva: "कृपया पूरा नाम बताएँ, जैसा दस्तावेज़ पर लिखा है, जैसे रमेश कुमार।"
+    en: "Please say the full name as it is written on the document, for example Ramesh Kumar."
   escalation:
     hi: "Is sawaal ke liye kisi CA se baat karna behtar hoga."
     hi_deva: "इस सवाल के लिए किसी CA से बात करना बेहतर होगा।"

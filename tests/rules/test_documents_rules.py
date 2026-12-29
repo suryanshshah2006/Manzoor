@@ -43,11 +43,24 @@ def test_ramesh_6a_iii_documents(ppob) -> None:
         "water_bill",
     )
     assert owner.names == ("owner_name",) and owner.latest == ("property_tax_receipt",)
-    assert owner.cite == "CBIC Instruction No. 03/2025-GST, Para 6A(iii)"
+    assert owner.cite == "CBIC Instruction 03/2025, para 6A(iii)"
     assert ppob["consent_letter"].accepts == ("consent_letter",)
     assert ppob["identity_proof_consenter"].accepts == ("identity_document",)
     assert ppob["ownership_proof_applicant"].names == ("applicant_name",)
     assert ppob["ownership_proof_applicant"].source.clause == "Para 6A(i)"
+
+
+def test_cites_are_in_the_style_of_the_item_cites(ppob) -> None:
+    """One cite style on the page: a document's cite is the one messages.yaml gives every
+    explanation of the same clause."""
+    journey = load_journey(PPOB_DIR)
+    for rule in ppob.values():
+        para = rule.source.clause.removeprefix("Para ")
+        assert rule.cite == f"CBIC Instruction 03/2025, para {para}", rule.requirement_id
+        clauses = {
+            r.source.clause for r in journey.rules if r.requirement_id == rule.requirement_id
+        }
+        assert rule.source.clause in clauses, rule.requirement_id
 
 
 def test_every_rule_names_a_real_requirement_and_cites_cbic(ppob) -> None:
@@ -64,6 +77,7 @@ def entry(**overrides):
         "names": ["owner_name"],
         "latest": [],
         "quote": "q",
+        "cite": "TOY, TOY - not real law",
         "source": source(),
     }
     return {**base, **overrides}
@@ -102,9 +116,16 @@ def test_a_valid_file_loads(tmp_path: Path) -> None:
             "latest 'property_tax_receipt' is not one of its accepted types",
         ),
         ({"req1": entry(source=source(retrieved_on="2026-02-30"))}, "is not a real date"),
+        (
+            {"req1": entry(cite="CBIC Instruction 03/2025, para 6A(i)")},
+            "cite 'CBIC Instruction 03/2025, para 6A(i)' does not end with its clause",
+        ),
         ({"req1": entry(accepts=["other"])}, "is not one of"),  # "other" never fits
         ({"req1": entry(accepts=[])}, "should be non-empty"),
         ({"req1": entry(names=["pan_number"])}, "is not one of"),
+        # two names at most (there are only two details), never the same one twice
+        ({"req1": entry(names=["owner_name", "applicant_name", "owner_name"])}, "is too long"),
+        ({"req1": entry(names=["owner_name", "owner_name"])}, "has non-unique elements"),
         ({"req1": {k: v for k, v in entry().items() if k != "source"}}, "'source' is a required"),
         ({}, "should be non-empty"),
         ("requirements: [", "invalid YAML"),

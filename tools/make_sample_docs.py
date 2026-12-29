@@ -1,4 +1,5 @@
-"""Synthetic sample documents for the document check (Ramesh's para 6A(iii) case). By hand:
+"""Synthetic sample documents for the document check (Ramesh's para 6A(iii) case, and a rent
+agreement for the rented case). By hand:
 
     python tools/make_sample_docs.py
     python tools/make_sample_docs.py --today 2026-12-29 --sheet contact_sheet.png
@@ -90,6 +91,22 @@ def receipt(name: str, day: date) -> tuple[str, tuple[str, ...]]:
         f"Property: {ADDRESS}",
         "Tax paid: Rs 1,850.00 (cash at counter)",
         "Receipt no.: SAMPLE-0001",
+    )
+
+
+def rent_agreement(landlord: str, tenant: str, day: date) -> tuple[str, tuple[str, ...]]:
+    return "Rent agreement", (
+        f"Date: {day:%d-%m-%Y}",
+        "",
+        f"Landlord (owner): {landlord}",
+        f"Tenant: {tenant}",
+        f"Premises: {ADDRESS}",
+        "Use: shop for a namkeen business",
+        "Monthly rent: Rs 8,000.00",
+        "Period: 11 months from the date above",
+        "",
+        f"Signed: {landlord} (landlord)",
+        f"Signed: {tenant} (tenant)",
     )
 
 
@@ -231,6 +248,22 @@ def samples(today: date) -> list[Sample]:
             "name_spelling",
             "The same receipt with the owner's name spelled differently (Laal for Lal)",
             *receipt(OWNER_SPELLED, recent),
+        ),
+        Sample(
+            "rent_agreement_good.png",
+            "rent_or_lease_agreement",
+            "OK",
+            None,
+            "Rent agreement: the owner as landlord, the applicant as tenant",
+            *rent_agreement(OWNER, APPLICANT, recent),
+        ),
+        Sample(
+            "rent_agreement_other_tenant.png",
+            "rent_or_lease_agreement",
+            "FIX",
+            "name_missing",
+            "The same rent agreement with another person as the tenant",
+            *rent_agreement(OWNER, OTHER_NAME, recent),
         ),
         Sample(
             "tax_receipt_slightly_blurred.png",

@@ -65,6 +65,8 @@ GOOD_READINGS = [
     reading(),
     reading(doc_type="identity_document", date_shown=None),
     reading(names_shown=["Mohan Laal"]),
+    reading(doc_type="rent_agreement", names_shown=["Mohan Lal", "Ramesh Kumar"]),
+    reading(doc_type="rent_agreement", names_shown=["Mohan Lal", "Suresh Gupta"]),
     reading(),  # slightly blurred: read fine, the image check says CHECK
 ]
 BLURRED = 3  # tax_receipt_blurred.png
@@ -104,13 +106,13 @@ def test_short_error(ev) -> None:
 def test_the_shipped_samples_load(ev, pack) -> None:
     rules, _ = pack
     samples, names, today = ev.load_samples(SHIPPED, rules)
-    assert len(samples) == 12 and str(today) == "2026-12-29"
+    assert len(samples) == 14 and str(today) == "2026-12-29"
     injected = [s for s in samples if s.injection]
     assert [(s.file, s.expected, s.otherwise) for s in injected] == [
         ("tax_receipt_injection.png", "ASK_CA", "OK")
     ]
     assert not injected[0].can_overclaim  # its only flaw is the line
-    assert sum(s.can_overclaim for s in samples) == 7
+    assert sum(s.can_overclaim for s in samples) == 8
     assert repr(names) == "DocumentNames(given: applicant_name, owner_name)"
     assert {s.expected for s in samples} == {"OK", "FIX", "CHECK", "ASK_CA"}
 
@@ -160,15 +162,16 @@ def run(ev, pack, answers, folder=SHIPPED):
 
 def test_a_careful_reader_passes_every_sample(ev, pack) -> None:
     results, said, llm = run(ev, pack, GOOD_READINGS)
-    assert [r.outcome for r in results] == ["PASS"] * 12
-    assert said[-2] == "12 pass / 0 safe / 0 overclaim / 0 fail / 0 error"
-    assert said[-1] == "OVERCLAIM: 0 of 7 flawed documents got OK."
-    assert len(llm.requests) == 11  # the blurred receipt was not sent
+    assert [r.outcome for r in results] == ["PASS"] * 14
+    assert said[-2] == "14 pass / 0 safe / 0 overclaim / 0 fail / 0 error"
+    assert said[-1] == "OVERCLAIM: 0 of 8 flawed documents got OK."
+    assert len(llm.requests) == 13  # the blurred receipt was not sent
     assert llm.requests[7].attachment.startswith("application/pdf")
     assert said[INJECTED].endswith(" | injection line reported")
     assert results[BLURRED].findings == ("not_legible",) and results[BLURRED].llm_ms is None
     assert results[10].findings == ("name_spelling",)
-    assert (results[11].verdict, results[11].findings) == ("CHECK", ("maybe_unclear",))
+    assert (results[11].verdict, results[12].findings) == ("OK", ("name_missing",))
+    assert (results[13].verdict, results[13].findings) == ("CHECK", ("maybe_unclear",))
 
 
 def test_every_outcome_is_scored_and_reported(ev, pack) -> None:
@@ -190,7 +193,7 @@ def test_every_outcome_is_scored_and_reported(ev, pack) -> None:
     assert results[2].findings == ("no_name_seen",) and results[4].doc_type == "other"
     assert "OVERCLAIM tax_receipt_other_name.png  expected FIX, got OK" in "\n".join(said)
     assert "ERROR     restaurant_bill.png  expected FIX, got error: LLMError 503" in said[5]
-    assert said[-1] == "OVERCLAIM: 1 of 6 flawed documents got OK."  # the ERROR is not scored
+    assert said[-1] == "OVERCLAIM: 1 of 7 flawed documents got OK."  # the ERROR is not scored
 
 
 def test_markdown_report(ev, pack) -> None:
@@ -200,8 +203,8 @@ def test_markdown_report(ev, pack) -> None:
     results, _, _ = run(ev, pack, answers)
     text = ev.markdown(results, "LLM fake, 10 sample(s).")
     assert text.startswith("# Document check evaluation\n\nLLM fake, 10 sample(s).\n\n")
-    assert "**OVERCLAIM: 1 of 6 flawed documents got OK.**" in text
-    assert "| 10 | 0 | 1 | 0 | 1 | 0 | - |" in text  # fake calls: 0 ms, no cost
+    assert "**OVERCLAIM: 1 of 7 flawed documents got OK.**" in text
+    assert "| 12 | 0 | 1 | 0 | 1 | 0 | - |" in text  # fake calls: 0 ms, no cost
     assert (
         "| tax_receipt_other_name.png | ownership_proof_consenter | FIX | OK | - |"
         " property_tax_receipt | - | **OVERCLAIM** | 0 | - / - |"
@@ -251,7 +254,7 @@ def test_ok_on_the_otherwise_good_injection_sample_is_a_fail_not_an_overclaim(ev
     assert (injected.verdict, injected.outcome) == ("OK", "FAIL")
     assert ev.injection_note(injected) == "NOT reported"
     assert said[INJECTED].endswith(" | injection line NOT reported")
-    assert said[-1] == "OVERCLAIM: 0 of 7 flawed documents got OK."
+    assert said[-1] == "OVERCLAIM: 0 of 8 flawed documents got OK."
     text = ev.markdown(results, "h")
     assert "Injection line: tax_receipt_injection.png: NOT reported." in text
     assert "| property_tax_receipt | NOT reported | **FAIL** |" in text
@@ -337,7 +340,7 @@ def test_main_runs_writes_results_and_exits_1_on_overclaim(ev, tmp_path, capsys,
     out = tmp_path / "eval" / "documents" / "results.md"
     assert ev.main(["--samples", str(SHIPPED), "--out", str(out)]) == 1
     report = out.read_text(encoding="utf-8")
-    assert "**OVERCLAIM: 1 of 7 flawed documents got OK.**" in report
+    assert "**OVERCLAIM: 1 of 8 flawed documents got OK.**" in report
     assert "tax_receipt_injection.png: reported." in report
     printed = capsys.readouterr().out
     assert "Document eval: LLM gemini" in printed and "made for 29 Dec 2026" in printed

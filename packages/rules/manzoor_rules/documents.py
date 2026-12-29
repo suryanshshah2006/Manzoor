@@ -33,18 +33,17 @@ class DocumentRule:
     accepts: the document types that fit (DOC_TYPES, never "other").
     names: the DOCUMENT_DETAILS whose value the document must show (e.g. owner_name).
     latest: the accepted types for which the source asks for the latest one.
-    quote: the words of the source this is read from, verbatim (docs/sources.md)."""
+    quote: the words of the source this is read from, verbatim (docs/sources.md).
+    cite: the cite shown, in the style of messages.yaml ("CBIC Instruction 03/2025, para
+    6A(iii)"); it ends with the source's clause."""
 
     requirement_id: str
     accepts: tuple[str, ...]
     names: tuple[str, ...]
     latest: tuple[str, ...]
     quote: str
+    cite: str
     source: Source
-
-    @property
-    def cite(self) -> str:
-        return f"{self.source.title}, {self.source.clause}"
 
 
 @dataclass(frozen=True)
@@ -101,6 +100,10 @@ def load_document_rules(path: str | Path, journey: Journey) -> Mapping[str, Docu
             if kind not in raw["accepts"]
         ]
         src = raw["source"]
+        if not raw["cite"].casefold().endswith(", " + src["clause"].casefold()):
+            problems.append(
+                f"{where}: cite {raw['cite']!r} does not end with its clause {src['clause']!r}"
+            )
         if not _is_real_date(src["retrieved_on"]):
             problems.append(
                 f"{where}: source.retrieved_on {src['retrieved_on']!r} is not a real date"
@@ -111,6 +114,7 @@ def load_document_rules(path: str | Path, journey: Journey) -> Mapping[str, Docu
             names=tuple(raw["names"]),
             latest=tuple(raw["latest"]),
             quote=raw["quote"],
+            cite=raw["cite"],
             source=Source(src["title"], src["clause"], src["url"], src["retrieved_on"]),
         )
     if problems:

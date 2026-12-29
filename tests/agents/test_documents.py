@@ -135,7 +135,7 @@ def test_a_good_receipt_is_ok_and_says_nothing_more(pack) -> None:
     result, llm = check(pack, reading())
     assert result.verdict == "OK" and result.findings == ()
     assert result.headline == "This looks like the right document for this item."
-    assert result.cite == "CBIC Instruction No. 03/2025-GST, Para 6A(iii)"
+    assert result.cite == "CBIC Instruction 03/2025, para 6A(iii)"  # as the item cites
     assert result.requirement_id == "ownership_proof_consenter"
     assert result.doc_type == "property_tax_receipt"
     assert len(llm.requests) == 1 and llm.requests[0].attachment == f"image/png, {len(PNG)} bytes"
@@ -237,19 +237,23 @@ def test_a_name_spelled_slightly_differently_is_check_not_fix(pack, shown) -> No
     result, _ = check(pack, reading(names_shown=shown))
     assert (result.verdict, codes(result)) == ("CHECK", ["name_spelling"])
     assert result.findings[0].text == (
-        "The name on this document is spelled slightly differently. The officer may ask about"
-        " it; check that it is the right person."
+        "On this document, the owner's name is spelled slightly differently. The officer may"
+        " ask about it; check that it is the right person."
     )
+    assert result.findings[0].whose == "owner_name"
 
 
 def test_the_spelling_text_in_hinglish_and_hindi(pack) -> None:
     hi, _ = check(pack, reading(names_shown=["Mohan Laal"]), lang="hi")
     assert hi.findings[0].text == (
-        "Is document par naam ki spelling thodi alag hai. Officer is par sawaal kar sakte hain;"
-        " dekh lein ki yeh sahi vyakti ka hi hai."
+        "Is document par jagah ke maalik ka naam thoda alag likha hai. Officer is par sawaal"
+        " kar sakte hain; dekh lein ki yeh sahi vyakti ka hi hai."
     )
     deva, _ = check(pack, reading(names_shown=["Mohan Laal"]), lang="hi_deva")
-    assert deva.findings[0].text.startswith("इस दस्तावेज़ पर नाम की स्पेलिंग थोड़ी अलग है।")
+    assert deva.findings[0].text == (
+        "इस दस्तावेज़ पर जगह के मालिक का नाम थोड़ा अलग लिखा है। अधिकारी इस पर सवाल कर सकते हैं;"
+        " देख लें कि यह सही व्यक्ति का ही है।"
+    )
     assert "Laal" not in hi.findings[0].text  # nothing read from the document goes in
 
 
@@ -310,15 +314,19 @@ def test_other_requirements(pack) -> None:
     assert check(pack, card, "identity_proof_consenter")[0].verdict == "OK"
     own = reading(names_shown=["Ramesh Kumar"])
     result, _ = check(pack, own, "ownership_proof_applicant")
-    assert result.verdict == "OK" and result.cite.endswith("Para 6A(i)")
+    assert result.verdict == "OK" and result.cite == "CBIC Instruction 03/2025, para 6A(i)"
 
 
-def test_finding_texts_name_the_person_and_the_accepted_types(pack) -> None:
+def test_finding_texts_say_whose_name_and_the_accepted_types(pack) -> None:
     result, _ = check(pack, reading(names_shown=["Suresh Gupta"]))
     assert result.findings[0].text == (
-        "We could not find the name Mohan Lal on this document. For this item, the document"
-        " should show Mohan Lal."
+        "We could not find the owner's name on this document. For this item, the document"
+        " should show the owner's name."
     )
+    applicant, _ = check(pack, reading(names_shown=["Suresh Gupta"]), "ownership_proof_applicant")
+    assert applicant.findings[0].text.startswith("We could not find your name on this document.")
+    hi, _ = check(pack, reading(names_shown=["Suresh Gupta"]), lang="hi")
+    assert hi.findings[0].text.startswith("Is document par jagah ke maalik ka naam nahi mila.")
     result, _ = check(pack, reading(doc_type="other"))
     assert "(property tax receipt, municipal khata copy, electricity bill, water bill)" in (
         result.findings[0].text
@@ -683,6 +691,158 @@ def test_image_findings_at_the_thresholds(measure, found) -> None:
         min_line_height_px=8.0,
     )
     assert docs.image_findings(docs.ImageMeasure(*measure), quality) == found
+
+
+# ---- names across scripts ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("given", "shown", "match"),
+    [
+        ("Mohan Lal", ["मोहन लाल"], docs.EXACT),  # typed in Latin, printed in Devanagari
+        ("मोहन लाल", ["Mohan Lal"], docs.EXACT),  # and the other way round
+        ("Mohan Lal", ["रोहन लाल"], docs.ABSENT),  # another consonant: another person
+        ("मोहन लाल", ["Rohan Lal"], docs.ABSENT),
+        ("Mohan Lal", ["मोहन दास"], docs.ABSENT),  # every word must match
+        ("Ramesh Kumar", ["रमेश कुमार"], docs.EXACT),  # श -> sh
+        ("Lakshmi Devi", ["लक्ष्मी देवी"], docs.EXACT),  # conjuncts: the consonants only
+        ("Krishna Agarwal", ["कृष्ण अग्रवाल"], docs.EXACT),  # ृ -> r; w and v
+        ("Faiz Khan", ["फ़ैज़ ख़ान"], docs.EXACT),  # nukta letters: their base; f / ph, z / j
+        ("Mohan Laal", ["मोहन लाल"], docs.EXACT),
+        ("Singh", ["सिंह"], docs.EXACT),  # "ng" and anusvara before ह: one velar nasal
+        ("सिंह", ["Singh"], docs.EXACT),
+        ("Ganga", ["गंगा"], docs.EXACT),  # anusvara before ग
+        ("Sinha", ["सिंह"], docs.ABSENT),  # "snh" is not "sNh": another name
+        ("Singh", ["सिन्हा"], docs.ABSENT),
+        ("Sinha", ["सिन्हा"], docs.EXACT),  # न्ह: a plain n
+        ("Shankar", ["शंकर"], docs.EXACT),  # anusvara before क: "nk" on the Latin side
+        ("Sangh", ["संघ"], docs.EXACT),
+        ("Mangal", ["मंगल"], docs.EXACT),
+        ("Chandra", ["चंद्र"], docs.EXACT),  # anusvara before द: a plain n
+        ("Anand", ["आनंद"], docs.EXACT),
+        ("Ranjan", ["रंजन"], docs.EXACT),
+        ("Gangaram", ["गङ्गाराम"], docs.EXACT),  # ङ: the velar nasal itself
+        ("Hans", ["हंस"], docs.EXACT),
+        ("Ram", ["रां"], docs.ABSENT),  # anusvara at the end: the velar nasal, not "m"
+        ("मोहन लाल", ["मोहन लाल"], docs.EXACT),  # one script: unchanged
+        ("मोहन लाल", ["मोहन लाला"], docs.ABSENT),  # one script: Devanagari is not folded
+        ("Mohan Lal", ["Mohon Lal"], docs.SPELLING),  # one script: unchanged
+    ],
+)
+def test_names_across_scripts(given, shown, match) -> None:
+    assert docs.name_match(given, shown) == match
+
+
+def test_a_name_printed_in_the_other_script_is_no_finding(pack) -> None:
+    assert check(pack, reading(names_shown=["मोहन लाल"]))[0].verdict == "OK"
+    result, _ = check(pack, reading(names_shown=["रोहन लाल"]))
+    assert (result.verdict, codes(result)) == ("FIX", ["name_missing"])
+
+
+# ---- two names: the rent agreement (landlord = owner_name, tenant = applicant_name) ----------
+
+RENT = "rent_or_lease_agreement"
+
+
+def agreement(*names_shown):
+    return reading(doc_type="rent_agreement", names_shown=list(names_shown), date_shown=None)
+
+
+def test_the_rent_agreement_asks_for_both_names_applicant_first(pack) -> None:
+    rules, _ = pack
+    assert rules[RENT].names == ("applicant_name", "owner_name")
+    assert rules[RENT].accepts == ("rent_agreement",) and rules[RENT].latest == ()
+    with pytest.raises(MissingDetails) as missing:
+        check(pack, agreement("Mohan Lal", "Ramesh Kumar"), RENT, names=DocumentNames(None, "M"))
+    assert missing.value.missing == ("applicant_name",)
+
+
+@pytest.mark.parametrize(
+    ("shown", "verdict", "found"),
+    [
+        (("Mohan Lal", "Ramesh Kumar"), "OK", []),
+        (("Ramesh Kumar", "Mohan Lal"), "OK", []),  # in any order
+        (("मोहन लाल", "रमेश कुमार"), "OK", []),  # both printed in Devanagari
+        (("Mohan Lal", "Suresh Gupta"), "FIX", [("name_missing", "applicant_name")]),
+        (("Suresh Gupta", "Ramesh Kumar"), "FIX", [("name_missing", "owner_name")]),
+        (
+            ("Suresh Gupta", "Anil Verma"),
+            "FIX",
+            [("name_missing", "applicant_name"), ("name_missing", "owner_name")],
+        ),
+        (("Mohan Laal", "Ramesh Kumar"), "CHECK", [("name_spelling", "owner_name")]),
+        (("Mohan Lal", "Ramesh Kumaar"), "CHECK", [("name_spelling", "applicant_name")]),
+        (
+            ("Mohan Laal", "Ramesh Kumaar"),
+            "CHECK",
+            [("name_spelling", "applicant_name"), ("name_spelling", "owner_name")],
+        ),
+        (("Mohan Lal", "रोहन कुमार"), "FIX", [("name_missing", "applicant_name")]),
+    ],
+)
+def test_the_rent_agreement_checks_each_name_by_the_same_rules(pack, shown, verdict, found):
+    result, _ = check(pack, agreement(*shown), RENT)
+    assert result.verdict == verdict
+    assert [(f.code, f.whose) for f in result.findings] == found
+    assert result.cite == "CBIC Instruction 03/2025, para 6A(iia)"
+
+
+@pytest.mark.parametrize("lang", ["hi", "hi_deva", "en"])
+@pytest.mark.parametrize(
+    ("code", "shown"),
+    [
+        ("name_missing", ("Suresh Gupta", "Anil Verma")),
+        ("name_spelling", ("Mohan Laal", "Ramesh Kumaar")),
+    ],
+)
+def test_each_missing_or_misspelled_name_says_whose_it_is(pack, lang, code, shown) -> None:
+    _, messages = pack
+    result, _ = check(pack, agreement(*shown), RENT, lang=lang)
+    template = getattr(messages.documents.findings[code], lang)
+    assert [f.text for f in result.findings] == [
+        template.format(whose=getattr(messages.documents.whose[key], lang))
+        for key in ("applicant_name", "owner_name")
+    ]
+    assert result.findings[0].text != result.findings[1].text
+    assert "Ramesh" not in str(result) and "Mohan" not in str(result)
+
+
+def test_no_name_on_a_rent_agreement_is_one_ask_ca(pack) -> None:
+    result, _ = check(pack, agreement(), RENT)
+    assert (result.verdict, codes(result)) == ("ASK_CA", ["no_name_seen"])
+
+
+UTILITY = "utility_document_applicant"
+
+
+def test_the_utility_document_is_a_bill_in_the_applicants_name(pack) -> None:
+    rules, _ = pack
+    rule = rules[UTILITY]
+    assert rule.accepts == ("electricity_bill", "water_bill") and rule.names == ("applicant_name",)
+    assert rule.cite == "CBIC Instruction 03/2025, para 6A(iib)"
+    for kind in ("electricity_bill", "water_bill"):
+        result, _ = check(pack, reading(doc_type=kind, names_shown=["Ramesh Kumar"]), UTILITY)
+        assert result.verdict == "OK" and result.findings == ()
+    landlord = reading(doc_type="electricity_bill", names_shown=["Mohan Lal"])
+    result, _ = check(pack, landlord, UTILITY)
+    assert [(f.code, f.whose) for f in result.findings] == [("name_missing", "applicant_name")]
+    receipt, _ = check(pack, reading(names_shown=["Ramesh Kumar"]), UTILITY)
+    assert (receipt.verdict, codes(receipt)) == ("FIX", ["wrong_type"])
+    old_bill = reading(doc_type="water_bill", names_shown=["Ramesh Kumar"], date_shown="2020-01-01")
+    assert check(pack, old_bill, UTILITY)[0].verdict == "OK"  # the source asks for no date
+
+
+def test_no_result_text_contains_a_name(pack) -> None:
+    """Every finding of every requirement, in every language: never the given names."""
+    rules, messages = pack
+    for rule in rules.values():
+        for lang in ("hi", "hi_deva", "en"):
+            found = [(code, key) for code in DOCUMENT_FINDINGS for key in (None, *rule.names)]
+            for finding in docs.render_findings(rule, found, messages, lang):
+                assert "Mohan" not in finding.text and "Ramesh" not in finding.text
+                assert "{" not in finding.text  # every placeholder filled
+    result, _ = check(pack, reading(names_shown=["Suresh Gupta"]))
+    assert "Mohan" not in str(result) and "Suresh" not in str(result)
 
 
 # ---- privacy -----------------------------------------------------------------------------------

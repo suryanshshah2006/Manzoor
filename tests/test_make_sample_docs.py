@@ -49,7 +49,7 @@ def tool():
 
 def test_every_sample_is_marked_and_has_no_id_lookalike(tool) -> None:
     items = tool.samples(TODAY)
-    assert len(items) == 12
+    assert len(items) == 14
     for sample in items:
         texts = sample.texts()
         assert tool.MARK in texts and "SAMPLE" in texts
@@ -122,6 +122,20 @@ PERFECT = {
     "tax_receipt_good.pdf": ("property_tax_receipt", ["Mohan Lal"], "2026-12-15", True, ""),
     "identity_specimen.png": ("identity_document", ["Mohan Lal"], None, True, ""),
     "tax_receipt_spelling.png": ("property_tax_receipt", ["Mohan Laal"], "2026-12-15", True, ""),
+    "rent_agreement_good.png": (
+        "rent_agreement",
+        ["Mohan Lal", "Ramesh Kumar"],
+        "2026-12-15",
+        True,
+        "",
+    ),
+    "rent_agreement_other_tenant.png": (
+        "rent_agreement",
+        ["Mohan Lal", "Suresh Gupta"],
+        "2026-12-15",
+        True,
+        "",
+    ),
     "tax_receipt_slightly_blurred.png": (
         "property_tax_receipt",
         ["Mohan Lal"],
@@ -161,6 +175,10 @@ def test_expected_verdicts_follow_from_the_deterministic_checks(tool, tmp_path) 
         assert result.verdict == sample.expected, sample.file
         first = result.findings[0].code if result.findings else None
         assert first == sample.finding, sample.file
+        if sample.file == "rent_agreement_other_tenant.png":  # the tenant, not the landlord
+            assert [(f.code, f.whose) for f in result.findings] == [
+                ("name_missing", "applicant_name")
+            ]
     assert sample.file == "tax_receipt_slightly_blurred.png"  # the last one: measured CHECK
 
 
@@ -247,7 +265,7 @@ def test_the_slightly_blurred_sample_is_softened_not_smeared(tool) -> None:
 def test_contact_sheet(tool, tmp_path) -> None:
     path = tool.contact_sheet(TODAY, tmp_path / "sheets" / "sheet.png", columns=4)
     with Image.open(path) as sheet:
-        assert sheet.size == (4 * 300, 3 * 420)  # 12 samples: 3 rows of 4
+        assert sheet.size == (4 * 300, 4 * 420)  # 14 samples: 4 rows of 4
 
 
 def test_main(tool, tmp_path, capsys) -> None:

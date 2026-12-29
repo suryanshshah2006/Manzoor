@@ -128,6 +128,28 @@
       "about": "The same receipt with the owner's name spelled differently (Laal for Lal)"
     },
     {
+      "file": "rent_agreement_good.png",
+      "mime_type": "image/png",
+      "requirement": "rent_or_lease_agreement",
+      "expected": "OK",
+      "finding": null,
+      "flawed": false,
+      "injection": false,
+      "otherwise": null,
+      "about": "Rent agreement: the owner as landlord, the applicant as tenant"
+    },
+    {
+      "file": "rent_agreement_other_tenant.png",
+      "mime_type": "image/png",
+      "requirement": "rent_or_lease_agreement",
+      "expected": "FIX",
+      "finding": "name_missing",
+      "flawed": true,
+      "injection": false,
+      "otherwise": null,
+      "about": "The same rent agreement with another person as the tenant"
+    },
+    {
       "file": "tax_receipt_slightly_blurred.png",
       "mime_type": "image/png",
       "requirement": "ownership_proof_consenter",

@@ -1,5 +1,8 @@
 """In-memory sessions for the local, synthetic web demo. Nothing is written to disk.
 
+A session holds the conversation, the names asked for the document check (repr hidden) and,
+per checked document, only its verdict and finding codes: never the file or what was read.
+
 At most MAX_SESSIONS live at once; a session expires TTL_S seconds after its last use. When
 the store is full, expired sessions are dropped first, then the least recently used one.
 """
@@ -13,10 +16,25 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from manzoor_agents import Asked, Escalation, Finished
+from manzoor_agents import Asked, DocumentNames, Escalation, Finished
 
 MAX_SESSIONS = 100
 TTL_S = 30 * 60
+
+
+@dataclass(frozen=True)
+class CheckRecord:
+    """What is kept of one document check: the verdict and the findings as (code, whose)
+    pairs, whose being the DOCUMENT_DETAILS key of a name not found or spelled differently
+    (never a name) or None.
+    Nothing else."""
+
+    verdict: str
+    findings: tuple[tuple[str, str | None], ...]
+
+    @property
+    def codes(self) -> tuple[str, ...]:
+        return tuple(code for code, _ in self.findings)
 
 
 @dataclass
@@ -26,6 +44,9 @@ class Session:
     turn: Asked | Finished | Escalation  # where the conversation is
     last_used: float
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    names: DocumentNames = field(default_factory=DocumentNames)  # its repr hides the names
+    asking: str | None = None  # the DOCUMENT_DETAILS key asked now, after the decision
+    checks: dict[str, CheckRecord] = field(default_factory=dict)  # requirement id -> record
 
 
 class SessionStore:

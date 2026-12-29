@@ -721,7 +721,7 @@ def _docs(change):
         ),
         (
             _docs(lambda d: d["findings"]["name_missing"].update(en="No name here")),
-            "documents.findings.name_missing.en: must use {name}",
+            "documents.findings.name_missing.en: must use {whose}",
         ),
         (
             _docs(lambda d: d["findings"]["not_legible"].update(en="Blurred {date}")),
@@ -736,3 +736,47 @@ def test_refuses_bad_document_texts(tmp_path: Path, messages, expected: str) -> 
     with pytest.raises(JourneyLoadError) as info:
         _load(tmp_path, messages)
     assert any(expected in p for p in info.value.problems), info.value.problems
+
+
+def test_no_document_text_has_a_name_placeholder(ppob) -> None:
+    """A document result never contains a name: it says "the owner's name" or "your name"
+    (documents.whose). No document text may hold a placeholder that a name would fill."""
+    from manzoor_rules import DOCUMENT_FINDINGS
+
+    _, messages = ppob
+    placeholders = {name for names in DOCUMENT_FINDINGS.values() for name in names}
+    assert placeholders == {"accepted", "whose"}  # the types, and whose name: never a name
+    for where, text in messages.documents.all_texts():
+        for lang in LANGS:
+            used = set(re.findall(r"{(\w+)}", getattr(text, lang)))
+            assert used <= placeholders, (where, lang, used)
+            assert "{name}" not in getattr(text, lang), (where, lang)
+    assert messages.documents.whose["owner_name"].en == "the owner's name"
+    assert messages.documents.whose["applicant_name"].en == "your name"
+
+
+@pytest.mark.parametrize(
+    ("key", "texts"),
+    [
+        (
+            "wrong_file",
+            (
+                "Yeh file nahi khul payi. Photo ya PDF bhejein.",
+                "यह फ़ाइल नहीं खुल पाई। फ़ोटो या PDF भेजें।",
+                "This file could not be opened. Send a photo or a PDF.",
+            ),
+        ),
+        (
+            "too_big",
+            (
+                "Yeh file bahut badi hai. 5 MB se chhoti photo ya PDF bhejein.",
+                "यह फ़ाइल बहुत बड़ी है। 5 MB से छोटी फ़ोटो या PDF भेजें।",
+                "This file is too big. Send a photo or PDF under 5 MB.",
+            ),
+        ),
+    ],
+)
+def test_the_refusal_texts(ppob, key, texts) -> None:
+    _, messages = ppob
+    refusal = messages.documents.refusals[key]
+    assert (refusal.hi, refusal.hi_deva, refusal.en) == texts

@@ -37,6 +37,10 @@ const UI = {
     play: "Suniye",
     autoplay: "Auto-play",
     fixedTitle: "7 working days mein jawaab dein",
+    takePhoto: "Photo lein",
+    chooseFile: "File chunein",
+    checking: "Dekh rahe hain…",
+    docChips: { OK: "OK", CHECK: "CHECK", FIX: "FIX", ASK_CA: "CA se baat karein" },
     chips: {
       LISTED_DOCUMENT: "Dena hai",
       ALLOWED_GROUND: "Officer maang sakte hain",
@@ -80,6 +84,10 @@ const UI = {
     play: "सुनिए",
     autoplay: "ऑटो-प्ले",
     fixedTitle: "7 कार्य दिवस में जवाब दें",
+    takePhoto: "फ़ोटो लें",
+    chooseFile: "फ़ाइल चुनें",
+    checking: "देख रहे हैं…",
+    docChips: { OK: "OK", CHECK: "CHECK", FIX: "FIX", ASK_CA: "CA से बात करें" },
     chips: {
       LISTED_DOCUMENT: "देना है",
       ALLOWED_GROUND: "अधिकारी माँग सकते हैं",
@@ -123,6 +131,10 @@ const UI = {
     play: "Listen",
     autoplay: "Auto-play",
     fixedTitle: "Reply within 7 working days",
+    takePhoto: "Take a photo",
+    chooseFile: "Choose a file",
+    checking: "Checking…",
+    docChips: { OK: "OK", CHECK: "CHECK", FIX: "FIX", ASK_CA: "Talk to a CA" },
     chips: {
       LISTED_DOCUMENT: "Provide this",
       ALLOWED_GROUND: "The officer may ask this",
@@ -145,11 +157,17 @@ const VERDICT_COLOUR = {
   NEEDS_CA: "gold",
   NOT_ON_THEIR_PATH: "gold",
 };
+// Document check verdict -> card colour.
+const DOC_COLOUR = { OK: "green", CHECK: "gold", FIX: "red", ASK_CA: "gold" };
+const PHOTO_TYPES = "image/jpeg,image/png";
+const DOC_TYPES = "image/jpeg,image/png,application/pdf";
+const MAX_PHOTO_SIDE = 2000; // photos are shrunk to this long side before upload
+const PHOTO_QUALITY = 0.85;
 const BLANK = /\[[^[\]]+\]/g;
 const MAX_RECORDING_S = 25; // the API refuses longer recordings
 const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
 
-const state = { lang: "hi", sessionId: null, busy: false, autoplay: false };
+const state = { lang: "hi", sessionId: null, busy: false, autoplay: false, uploadsReady: false };
 const $ = (id) => document.getElementById(id);
 
 function t(key) {
@@ -191,6 +209,10 @@ class ApiError extends Error {
 function requestOptions(body) {
   if (body === undefined) return { method: "GET" };
   if (body instanceof FormData) return { method: "POST", body }; // the browser sets the boundary
+  if (body instanceof Blob) {
+    // A document: the file itself is the body, its type in Content-Type (no multipart).
+    return { method: "POST", headers: { "Content-Type": body.type || "application/octet-stream" }, body };
+  }
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
@@ -269,13 +291,26 @@ function trackHeaderHeight() {
   else window.addEventListener("resize", update);
 }
 
+// After the decision, a name the document check needs is asked in the chat: the answer box
+// comes back for it.
+function askInChat() {
+  $("answer-form").hidden = false;
+  $("answered").hidden = true;
+}
+
 function showTurn(turn) {
   if (turn.type === "question") {
     const reask = turn.reask ? el("span", { class: "reask" }, turn.reask) : null;
-    const voice = player({ what: "question", fact: turn.fact, reask: Boolean(turn.reask) });
+    const request = turn.detail
+      ? { what: "detail", fact: turn.detail, reask: Boolean(turn.reask) }
+      : { what: "question", fact: turn.fact, reask: Boolean(turn.reask) };
+    const voice = player(request);
     bubble("bot", reask, turn.question, voice.node);
     $("answer").focus();
     if (state.autoplay) voice.play();
+  } else if (turn.type === "details_done") {
+    answersDone();
+    setUploadsReady(true);
   } else if (turn.type === "escalation") {
     bubble("note", turn.text);
     answersDone();
@@ -285,11 +320,18 @@ function showTurn(turn) {
   } else if (turn.type === "decision") {
     answersDone();
     showDecision(turn);
+    if (turn.next) {
+      askInChat();
+      showTurn(turn.next);
+    } else {
+      setUploadsReady(true);
+    }
   }
 }
 
 async function startSession() {
   state.sessionId = null;
+  state.uploadsReady = false;
   $("log").replaceChildren();
   for (const id of ["result", "notice", "reply"]) $(id).hidden = true;
   $("verdicts").replaceChildren();
@@ -363,7 +405,18 @@ function showDecision(decision) {
   const summary = decision.upload.length ? player({ what: "result_summary" }) : null;
   if (summary) {
     const title = el("h3", {}, t("upload").replace("{n}", decision.upload.length));
-    cards.push(el("section", { class: "card green" }, title, summary.node, itemList(decision.upload)));
+    const docs = decision.documents;
+    cards.push(
+      el(
+        "section",
+        { class: "card green" },
+        title,
+        summary.node,
+        docs ? el("p", { class: "doc-tip" }, docs.upload) : null,
+        uploadList(decision.upload),
+        docs ? el("p", { class: "final-say" }, docs.final_say) : null,
+      ),
+    );
   }
   if (decision.ask_ca.length) {
     cards.push(el("section", { class: "card gold" }, el("h3", {}, t("askCa")), itemList(decision.ask_ca)));
@@ -382,6 +435,130 @@ function showDecision(decision) {
   $("result").hidden = false;
   if (decision.kind === "DECISION") $("notice").hidden = false;
   if (state.autoplay && summary) summary.play();
+}
+
+// ---- document check ---------------------------------------------------------------------
+// Each item the check can read gets two buttons: take a photo (camera) or choose a file
+// (photo or PDF). A photo is shrunk first; the file goes as the request body (no multipart)
+// and is not kept anywhere on the page once it is sent.
+
+let checksShown = 0; // a new number per result, so its audio is never an older result's
+
+function uploadList(items) {
+  return el(
+    "ul",
+    {},
+    ...items.map((item) =>
+      el(
+        "li",
+        {},
+        el("span", { class: "item-name" }, item.name),
+        item.text ? el("span", { class: "item-text" }, item.text) : null,
+        citeLine(item.cites),
+        item.check ? documentSlot(item) : null,
+        item.not_checked ? el("p", { class: "doc-unchecked" }, item.not_checked) : null,
+      ),
+    ),
+  );
+}
+
+function documentSlot(item) {
+  const result = el("div", { class: "doc-result", "aria-live": "polite" });
+  const photo = picker(t("takePhoto"), PHOTO_TYPES, true, item, result);
+  const file = picker(t("chooseFile"), DOC_TYPES, false, item, result);
+  return el(
+    "div",
+    { class: "doc-check" },
+    el("div", { class: "doc-buttons" }, photo.button, file.button),
+    photo.input,
+    file.input,
+    result,
+  );
+}
+
+function picker(label, accept, camera, item, result) {
+  const attrs = { type: "file", accept, class: "visually-hidden", tabindex: "-1", "aria-hidden": "true" };
+  if (camera) attrs.capture = "environment"; // the back camera; this one cannot pick a PDF
+  const input = el("input", attrs);
+  const button = el("button", { type: "button", class: "btn btn-line doc-button" }, label);
+  button.disabled = !state.uploadsReady;
+  button.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => {
+    const chosen = input.files[0];
+    input.value = ""; // the same file can be picked again
+    if (chosen) checkDocument(item, chosen, button, result);
+  });
+  return { button, input };
+}
+
+// A JPEG or PNG longer than MAX_PHOTO_SIDE is redrawn smaller as a JPEG. Anything else (a
+// PDF, a small photo, one the browser cannot decode) is sent as it is: the server decides.
+async function shrinkPhoto(file) {
+  if (!PHOTO_TYPES.split(",").includes(file.type)) return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return file;
+  }
+  const scale = MAX_PHOTO_SIDE / Math.max(bitmap.width, bitmap.height);
+  if (scale >= 1) {
+    bitmap.close();
+    return file;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff"; // a PNG's transparent parts: white, as JPEG has no transparency
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITY));
+  return blob || file;
+}
+
+function setUploadsReady(ready) {
+  state.uploadsReady = ready;
+  for (const button of document.querySelectorAll(".doc-button")) button.disabled = !ready;
+}
+
+async function checkDocument(item, file, button, result) {
+  if (state.busy || !state.sessionId) return;
+  state.busy = true;
+  const label = button.textContent;
+  for (const other of document.querySelectorAll(".doc-button")) other.disabled = true;
+  button.textContent = t("checking");
+  result.replaceChildren();
+  try {
+    const path = `/api/session/${state.sessionId}/document/${encodeURIComponent(item.requirement)}`;
+    const data = await api(path, await shrinkPhoto(file));
+    if (data.type === "document") showCheck(data, result);
+    else result.replaceChildren(el("p", { class: "bubble note" }, data.text));
+  } catch (error) {
+    result.replaceChildren(el("p", { class: "bubble note" }, error.message));
+  } finally {
+    button.textContent = label;
+    state.busy = false;
+    setUploadsReady(state.uploadsReady);
+  }
+}
+
+function showCheck(data, result) {
+  checksShown += 1;
+  const voice = player({ what: "document", item: data.item, n: checksShown });
+  result.replaceChildren(
+    el(
+      "div",
+      { class: `doc-card ${DOC_COLOUR[data.verdict] || "gold"}` },
+      el("span", { class: "chip" }, t("docChips")[data.verdict] || t("docChips").ASK_CA),
+      el("p", { class: "doc-headline" }, data.headline),
+      ...data.findings.map((finding) => el("p", {}, finding.text)),
+      el("span", { class: "cite" }, data.cite),
+      voice.node,
+    ),
+  );
+  if (state.autoplay) voice.play();
 }
 
 // ---- voice ------------------------------------------------------------------------------
@@ -811,6 +988,8 @@ let nowPlaying = null; // the <audio> element playing now
 
 function speechKey(request) {
   if (request.what === "result_summary") return `${state.sessionId}|result_summary`;
+  if (request.what === "document") return `${state.sessionId}|document|${request.item}|${request.n}`;
+  if (request.what === "detail") return [state.lang, "detail", request.fact, request.reask ? 1 : 0].join("|");
   return [state.lang, "question", request.fact || "", request.reask ? 1 : 0].join("|");
 }
 

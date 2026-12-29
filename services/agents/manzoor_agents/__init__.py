@@ -9,6 +9,7 @@ from manzoor_agents.documents import (
     MissingDetails,
     measure_image,
     read_document,
+    render_findings,
 )
 from manzoor_agents.intake import (
     ESCALATION_REASON,
@@ -60,6 +61,7 @@ __all__ = [
     "MissingDetails",
     "measure_image",
     "read_document",
+    "render_findings",
     "ESCALATION_REASON",
     "LANGUAGES",
     "MAX_TRIES",

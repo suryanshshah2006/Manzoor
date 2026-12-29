@@ -7,13 +7,22 @@ in a response: provider errors are reported by type only.
 Voice: an audio answer is transcribed and then goes down exactly the same path as a typed
 answer. Audio is held in memory for that one request only and never written or logged; the
 transcript is treated like typed text (kept in the session only as the answer, never logged).
-Text-to-speech reads out only messages.yaml texts: the current question, or the upload card
-title and the plain names of the documents to upload. Never the reply letter.
+Text-to-speech reads out only messages.yaml texts: the current question, the upload card
+title and the plain names of the documents to upload, or a document check's headline and
+findings (never a name: "the owner's name"). Never the reply letter.
+
+Document check: after a Decision, the names the documents need (DOCUMENT_DETAILS) are asked as
+chat questions, typed or spoken, and answered without the LLM: they are kept in the session
+only, never logged. A document is the raw request body (Content-Type: image/jpeg, image/png or
+application/pdf), read into memory up to MAX_BYTES, checked by read_document and dropped: never
+written to disk, logged or kept. The session keeps only requirement -> verdict + finding codes.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -24,6 +33,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Request,
     Response,
     UploadFile,
     WebSocket,
@@ -34,6 +44,7 @@ from pydantic import BaseModel
 
 from manzoor_agents import (
     Asked,
+    DocumentRefused,
     Escalation,
     Finished,
     IntakeAgent,
@@ -41,17 +52,32 @@ from manzoor_agents import (
     NoticeRead,
     ServiceUnavailable,
     draft_reply,
+    read_document,
     read_notice,
     rejection_reason,
+    render_findings,
     render_notice,
 )
+from manzoor_agents.documents import FILE_TYPES, MAX_BYTES
 from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider
 from manzoor_api.pricing import Pricing
-from manzoor_api.sessions import Session, SessionStore
+from manzoor_api.sessions import CheckRecord, Session, SessionStore
 from manzoor_api.settings import Settings, get_settings
 from manzoor_api.speech_cache import AudioCache
 from manzoor_api.voice_stream import BadFrame, Relay
-from manzoor_rules import JOURNEYS_DIR, Decision, Journey, Messages, Status, load_journey
+from manzoor_rules import (
+    DOCUMENT_DETAILS,
+    JOURNEYS_DIR,
+    Decision,
+    DocumentRule,
+    ImageQuality,
+    Journey,
+    Messages,
+    Status,
+    load_document_rules,
+    load_image_quality,
+    load_journey,
+)
 from manzoor_rules import load_messages as _load_messages
 from manzoor_speech import (
     STT_OPTIONS,
@@ -80,6 +106,7 @@ SAMPLE_NOTICE = (
     / "06_ramesh_three_demands.txt"
 )
 MAX_ANSWER_CHARS = 1_000
+MAX_NAME_CHARS = 100
 MAX_NOTICE_CHARS = 10_000
 MAX_AUDIO_BYTES = 2 * 1024 * 1024
 MAX_AUDIO_SECONDS = 25.0
@@ -107,6 +134,12 @@ class ManzoorError(HTTPException):
 def get_pack() -> tuple[Journey, Messages]:
     journey = load_journey(PACK)
     return journey, _load_messages(PACK, journey)
+
+
+@lru_cache(maxsize=1)
+def get_documents() -> tuple[Mapping[str, DocumentRule], ImageQuality]:
+    journey, _ = get_pack()
+    return load_document_rules(PACK, journey), load_image_quality(PACK)
 
 
 def get_store() -> SessionStore:
@@ -170,6 +203,7 @@ TTS = Annotated[TextToSpeech, Depends(get_tts)]
 Realtime = Annotated[RealtimeSTT | None, Depends(get_realtime)]
 Cache = Annotated[AudioCache, Depends(get_audio_cache)]
 Store = Annotated[SessionStore, Depends(get_store)]
+Documents = Annotated[tuple[Mapping[str, DocumentRule], ImageQuality], Depends(get_documents)]
 
 
 # ---- request bodies --------------------------------------------------------------------------
@@ -184,9 +218,24 @@ class TextIn(BaseModel):
 
 
 class SpeakIn(BaseModel):
-    what: Literal["question", "result_summary"]
-    fact: str | None = None  # a question of this journey; default: the current question
+    what: Literal["question", "result_summary", "detail", "document"]
+    fact: str | None = None  # a question of this journey (or, for detail, a detail key)
     reask: bool = False  # with fact: read the re-ask line first, as that bubble showed it
+    item: str | None = None  # for document: the requirement id of a checked document
+
+
+@dataclass(frozen=True)
+class DetailAsked:
+    """A name the document check needs (a DOCUMENT_DETAILS key), asked in the chat."""
+
+    key: str
+    question: str
+    reask: str | None
+
+
+@dataclass(frozen=True)
+class DetailsDone:
+    """Every name the documents need has been given: the uploads can start."""
 
 
 # ---- endpoints -------------------------------------------------------------------------------
@@ -218,7 +267,7 @@ def answer(
     _check_size(body.text, MAX_ANSWER_CHARS, "answer")
     with _busy(session):
         result = _read_answer(session, body.text, pack, llm, "typed")
-    return _turn_view(result, pack[1], session.lang)
+    return _answer_view(session, result, pack[1])
 
 
 @router.post("/session/{session_id}/voice-answer")
@@ -265,7 +314,7 @@ def voice_answer(
             del data  # the audio is not needed after this request
         _check_size(heard, MAX_ANSWER_CHARS, "answer")
         result = _read_answer(session, heard, pack, llm, "voice upload")  # as typed text
-    return {**_turn_view(result, messages, session.lang), "heard": heard}
+    return {**_answer_view(session, result, messages), "heard": heard}
 
 
 @router.post("/session/{session_id}/speak")
@@ -276,12 +325,24 @@ def speak(
     session) come from the in-memory cache and never call Sarvam again."""
     session = _live(store, session_id)
     text_lang, language_code = TTS_OPTIONS[session.lang]
+    messages = pack[1]
     turn = session.turn
-    if body.what == "question" and body.fact is not None:
-        if body.fact not in pack[1].questions:
+    if body.what == "detail":
+        if body.fact not in DOCUMENT_DETAILS:
             raise ManzoorError(422, "Unknown question.")
-        turn = Asked(body.fact, "", "reask" if body.reask else None, {})
-    text = spoken_text(turn, body.what, pack[1], text_lang)
+        text = detail_text(body.fact, body.reask, messages, text_lang)
+    elif body.what == "document":
+        record = session.checks.get(body.item or "")
+        if record is None:
+            raise ManzoorError(409, "That document has not been checked.")
+        rule = get_documents()[0][body.item]
+        text = check_text(rule, record, messages, text_lang)
+    else:
+        if body.what == "question" and body.fact is not None:
+            if body.fact not in messages.questions:
+                raise ManzoorError(422, "Unknown question.")
+            turn = Asked(body.fact, "", "reask" if body.reask else None, {})
+        text = spoken_text(turn, body.what, messages, text_lang)
     key = AudioCache.key(language_code, text)
     audio = cache.get(key)
     if audio is None:
@@ -335,7 +396,7 @@ async def _stream_answer(
     llm: LLMProvider,
     realtime: RealtimeSTT | None,
 ) -> None:
-    if not isinstance(session.turn, Asked):
+    if not _answerable(session):
         await _ws_end(websocket, {"type": "error", "status": 409, "detail": _ENDED})
         return
     if realtime is None:
@@ -366,7 +427,7 @@ async def _stream_answer(
             await _ws_end(websocket, {"type": "error", "status": 413, "detail": detail})
             return
         result = await run_in_threadpool(_read_answer, session, heard, pack, llm, "voice stream")
-        turn = {**_turn_view(result, pack[1], session.lang), "heard": heard}
+        turn = {**_answer_view(session, result, pack[1]), "heard": heard}
         await _ws_end(websocket, {"type": "turn", "turn": turn})
     finally:
         await stream.close()  # code 1000: Sarvam leaves closing the session to us
@@ -421,6 +482,82 @@ def notice(
     return {"type": "service_unavailable", "text": result.text}
 
 
+@router.post("/session/{session_id}/document/{item}")
+async def document(
+    session_id: str,
+    item: str,
+    request: Request,
+    pack: Pack,
+    llm: LLM,
+    store: Store,
+    documents: Documents,
+) -> dict[str, Any]:
+    """Check one document for one item to upload. The body is the file itself, its type in
+    Content-Type. The file is held in memory for this request only."""
+    session = _live(store, session_id)
+    _, messages = pack
+    rules, quality = documents
+    turn = session.turn
+    if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
+        raise ManzoorError(404, "No such document to check.")
+    if item not in checkable(turn):
+        raise ManzoorError(404, "No such document to check.")
+    with _busy(session):
+        if session.asking is not None:
+            raise ManzoorError(409, "Answer the name questions first.")
+        refusals = messages.documents.refusals
+        mime_type = base_type(request.headers.get("content-type", ""))
+        if mime_type not in FILE_TYPES:
+            raise ManzoorError(415, getattr(refusals["wrong_file"], session.lang))
+        declared = request.headers.get("content-length", "")
+        too_big = declared.isdigit() and int(declared) > MAX_BYTES
+        data = None if too_big else await _body(request)
+        if data is None:
+            raise ManzoorError(413, getattr(refusals["too_big"], session.lang))
+        try:
+            check = await run_in_threadpool(
+                read_document,
+                data,
+                mime_type,
+                rules[item],
+                session.names,
+                llm,
+                messages,
+                session.lang,
+                quality=quality,
+            )
+        except DocumentRefused:  # empty, not what its type says, or cannot be decoded
+            log.info("document refused: %s", item)
+            raise ManzoorError(415, getattr(refusals["wrong_file"], session.lang)) from None
+        except LLMError as exc:
+            log.warning("LLM provider failed while reading a document: %s", exc)
+            text = getattr(messages.system["service_unavailable"], session.lang)
+            return {"type": "service_unavailable", "text": text}
+        finally:
+            del data  # nothing of the file is kept
+    record = CheckRecord(check.verdict, tuple((f.code, f.whose) for f in check.findings))
+    session.checks[item] = record
+    log.info("document checked: %s -> %s %s", item, check.verdict, list(record.codes))
+    return {
+        "type": "document",
+        "item": item,
+        "verdict": check.verdict,
+        "headline": check.headline,
+        "findings": [{"code": f.code, "text": f.text} for f in check.findings],
+        "cite": check.cite,
+    }
+
+
+async def _body(request: Request) -> bytes | None:
+    """The request body, or None once it is over MAX_BYTES (the rest is not read)."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_BYTES:
+            return None
+    return bytes(data)
+
+
 @router.get("/sample-notice")
 def sample_notice() -> dict[str, str]:
     return {"text": SAMPLE_NOTICE.read_text(encoding="utf-8")}
@@ -441,10 +578,14 @@ def _live(store: SessionStore, session_id: str) -> Session:
     return session
 
 
-def _require_question(session: Session) -> Asked:
-    if not isinstance(session.turn, Asked):
+def _answerable(session: Session) -> bool:
+    """An intake question or a name for the document check is waiting for an answer."""
+    return isinstance(session.turn, Asked) or session.asking is not None
+
+
+def _require_question(session: Session) -> None:
+    if not _answerable(session):
         raise ManzoorError(409, _ENDED)
-    return session.turn
 
 
 def _read_answer(
@@ -453,8 +594,11 @@ def _read_answer(
     """Read one answer (typed or transcribed) into the session. Call holding its lock.
     The log line names the way in and, for a rejected answer, the reason code: never text."""
     journey, messages = pack
-    asked = _require_question(session)
-    result = IntakeAgent(journey, messages, llm, session.lang).answer(asked, text)
+    _require_question(session)
+    if session.asking is not None:
+        return _read_detail(session, text, messages, via)
+    assert isinstance(session.turn, Asked)
+    result = IntakeAgent(journey, messages, llm, session.lang).answer(session.turn, text)
     if isinstance(result, ServiceUnavailable):  # keep the question: the user may retry
         log.warning("LLM provider failed while reading an answer: %s", result.error)
     else:
@@ -462,7 +606,74 @@ def _read_answer(
     reason = rejection_reason(result)
     rejected = "" if reason is None else f", rejected: {reason}"
     log.info("answer read (%s): %s%s", via, _kind(result), rejected)
+    if isinstance(result, Finished) and isinstance(result.result, Decision):
+        session.asking = _next_detail(session)
     return result
+
+
+def checkable(finished: Finished) -> list[str]:
+    """The requirement ids to upload (CONFIRMED) that documents.yaml can check, in order."""
+    rules = get_documents()[0]
+    return [
+        item.requirement_id
+        for item in finished.explanations
+        if item.status is Status.CONFIRMED and item.requirement_id in rules
+    ]
+
+
+def _needed_details(session: Session) -> list[str]:
+    """The DOCUMENT_DETAILS the session's checkable documents need, in DOCUMENT_DETAILS order.
+    Only called once a Decision is reached."""
+    turn = session.turn
+    assert isinstance(turn, Finished)
+    rules = get_documents()[0]
+    wanted = {key for item in checkable(turn) for key in rules[item].names}
+    return [key for key in DOCUMENT_DETAILS if key in wanted]
+
+
+def _next_detail(session: Session) -> str | None:
+    missing = (key for key in _needed_details(session) if not getattr(session.names, key))
+    return next(missing, None)
+
+
+def _read_detail(session: Session, text: str, messages: Messages, via: str):
+    """A name for the document check: kept as given (spaces tidied), never logged. Empty or
+    longer than MAX_NAME_CHARS: asked again."""
+    key = session.asking
+    assert key is not None
+    name = " ".join(text.split())
+    if not name or len(name) > MAX_NAME_CHARS:
+        log.info("detail read (%s): %s, asked again", via, key)
+        reask = getattr(messages.system["reask"], session.lang)
+        return DetailAsked(key, _detail_question(key, messages, session.lang), reask)
+    session.names = replace(session.names, **{key: name})
+    session.asking = _next_detail(session)
+    log.info("detail read (%s): %s", via, key)
+    return _detail_turn(session, messages)
+
+
+def _detail_question(key: str, messages: Messages, lang: str) -> str:
+    return getattr(messages.documents.details[key], lang)
+
+
+def _detail_turn(session: Session, messages: Messages) -> DetailAsked | DetailsDone:
+    if session.asking is None:
+        return DetailsDone()
+    question = _detail_question(session.asking, messages, session.lang)
+    return DetailAsked(session.asking, question, None)
+
+
+def detail_text(key: str, reask: bool, messages: Messages, lang: str) -> str:
+    """A name question to read out, with the re-ask line first if that bubble showed it."""
+    question = _detail_question(key, messages, lang)
+    return f"{getattr(messages.system['reask'], lang)}\n{question}" if reask else question
+
+
+def check_text(rule: DocumentRule, record: CheckRecord, messages: Messages, lang: str) -> str:
+    """A stored check to read out: its headline, then each finding's text (never a name)."""
+    headline = getattr(messages.documents.verdicts[record.verdict], lang)
+    findings = render_findings(rule, record.findings, messages, lang)
+    return "\n".join([headline, *(finding.text for finding in findings)])
 
 
 def spoken_text(turn: object, what: str, messages: Messages, lang: str) -> str:
@@ -523,14 +734,39 @@ def _turn_view(turn: object, messages: Messages, lang: str) -> dict[str, Any]:
         return {"type": "escalation", "text": turn.text}
     if isinstance(turn, ServiceUnavailable):
         return {"type": "service_unavailable", "text": turn.text}
+    if isinstance(turn, DetailAsked):
+        return {
+            "type": "question",
+            "detail": turn.key,
+            "question": turn.question,
+            "reask": turn.reask,
+        }
+    if isinstance(turn, DetailsDone):
+        return {"type": "details_done"}
     assert isinstance(turn, Finished)
     return decision_view(turn, messages, lang)
 
 
+def _answer_view(session: Session, result: object, messages: Messages) -> dict[str, Any]:
+    """The turn; with a Decision also "next": the first name question the documents need,
+    or None if there is none."""
+    view = _turn_view(result, messages, session.lang)
+    if view["type"] == "decision":
+        asked = session.asking is not None
+        view["next"] = (
+            _turn_view(_detail_turn(session, messages), messages, session.lang) if asked else None
+        )
+    return view
+
+
 def decision_view(finished: Finished, messages: Messages, lang: str) -> dict[str, Any]:
     """The outcome grouped for display: upload (CONFIRMED), ask_ca (UNRESOLVED, CONDITIONAL,
-    or every item of a CONFLICT), not_needed (INAPPLICABLE)."""
+    or every item of a CONFLICT), not_needed (INAPPLICABLE). An upload the document check
+    covers has "check" true; any other upload has "not_checked", the line shown in place of
+    the buttons, so no upload is left without one or the other."""
     conflict = not isinstance(finished.result, Decision)
+    can_check = set() if conflict else set(checkable(finished))
+    tips = messages.documents.tips
     groups: dict[str, list[dict[str, Any]]] = {"upload": [], "ask_ca": [], "not_needed": []}
     for item in finished.explanations:
         if conflict or item.status in (Status.UNRESOLVED, Status.CONDITIONAL):
@@ -539,15 +775,22 @@ def decision_view(finished: Finished, messages: Messages, lang: str) -> dict[str
             group = "upload"
         else:
             group = "not_needed"
+        check = group == "upload" and item.requirement_id in can_check
+        unchecked = group == "upload" and not check
         groups[group].append(
             {
                 "requirement": item.requirement_id,
                 "name": getattr(messages.notice.documents[item.requirement_id], lang),
                 "text": item.explanation,
                 "cites": list(filter(None, (item.cite,))),
+                "check": check,
+                "not_checked": getattr(tips["not_checked"], lang) if unchecked else None,
             }
         )
-    return {"type": "decision", "kind": finished.result.kind, **groups}
+    documents = None
+    if can_check:
+        documents = {key: getattr(tips[key], lang) for key in ("upload", "final_say")}
+    return {"type": "decision", "kind": finished.result.kind, **groups, "documents": documents}
 
 
 def _notice_view(

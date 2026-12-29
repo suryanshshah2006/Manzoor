@@ -757,13 +757,13 @@ documents:
       hi_deva: "यह इस चीज़ के दस्तावेज़ों में से नहीं लगता ({accepted})। अगर आपको लगता है कि यह इनके जैसा कोई दस्तावेज़ है, तो इसे किसी CA को दिखाएँ।"
       en: "This does not look like one of the documents for this item ({accepted}). If you think it is a similar document, show it to a CA."
     name_missing:
-      hi: "Is document par {name} ka naam nahi mila. Is item ke liye document par {name} ka naam hona chahiye."
-      hi_deva: "इस दस्तावेज़ पर {name} का नाम नहीं मिला। इस चीज़ के लिए दस्तावेज़ पर {name} का नाम होना चाहिए।"
-      en: "We could not find the name {name} on this document. For this item, the document should show {name}."
+      hi: "Is document par {whose} nahi mila. Is item ke liye document par {whose} hona chahiye."
+      hi_deva: "इस दस्तावेज़ पर {whose} नहीं मिला। इस चीज़ के लिए दस्तावेज़ पर {whose} होना चाहिए।"
+      en: "We could not find {whose} on this document. For this item, the document should show {whose}."
     name_spelling:
-      hi: "Is document par naam ki spelling thodi alag hai. Officer is par sawaal kar sakte hain; dekh lein ki yeh sahi vyakti ka hi hai."
-      hi_deva: "इस दस्तावेज़ पर नाम की स्पेलिंग थोड़ी अलग है। अधिकारी इस पर सवाल कर सकते हैं; देख लें कि यह सही व्यक्ति का ही है।"
-      en: "The name on this document is spelled slightly differently. The officer may ask about it; check that it is the right person."
+      hi: "Is document par {whose} thoda alag likha hai. Officer is par sawaal kar sakte hain; dekh lein ki yeh sahi vyakti ka hi hai."
+      hi_deva: "इस दस्तावेज़ पर {whose} थोड़ा अलग लिखा है। अधिकारी इस पर सवाल कर सकते हैं; देख लें कि यह सही व्यक्ति का ही है।"
+      en: "On this document, {whose} is spelled slightly differently. The officer may ask about it; check that it is the right person."
     no_name_seen:
       hi: "Is document par koi naam padha nahi ja saka."
       hi_deva: "इस दस्तावेज़ पर कोई नाम पढ़ा नहीं जा सका।"
@@ -793,3 +793,29 @@ documents:
       hi: "Document ko seedha rakh kar, poori photo mein bhar kar, achchhi roshni mein photo lein."
       hi_deva: "दस्तावेज़ को सीधा रख कर, पूरी फ़ोटो में भर कर, अच्छी रोशनी में फ़ोटो लें।"
       en: "Keep the document flat, fill the photo with it, and take it in good light."
+    final_say:
+      hi: "Yeh jaanch sirf madad ke liye hai; aakhri faisla adhikari ka hai."
+      hi_deva: "यह जाँच सिर्फ़ मदद के लिए है; आख़िरी फ़ैसला अधिकारी का है।"
+      en: "This check is only to help; the final decision is the officer's."
+    not_checked:
+      hi: "Is document ki jaanch abhi yahan nahi hoti. Upload se pehle kisi CA ko dikha lein."
+      hi_deva: "इस दस्तावेज़ की जाँच अभी यहाँ नहीं होती। अपलोड से पहले किसी CA को दिखा लें।"
+      en: "This document is not checked here yet. Show it to a CA before you upload it."
+  refusals:
+    wrong_file:
+      hi: "Yeh file nahi khul payi. Photo ya PDF bhejein."
+      hi_deva: "यह फ़ाइल नहीं खुल पाई। फ़ोटो या PDF भेजें।"
+      en: "This file could not be opened. Send a photo or a PDF."
+    too_big:
+      hi: "Yeh file bahut badi hai. 5 MB se chhoti photo ya PDF bhejein."
+      hi_deva: "यह फ़ाइल बहुत बड़ी है। 5 MB से छोटी फ़ोटो या PDF भेजें।"
+      en: "This file is too big. Send a photo or PDF under 5 MB."
+  whose:
+    applicant_name:
+      hi: "aapka naam"
+      hi_deva: "आपका नाम"
+      en: "your name"
+    owner_name:
+      hi: "jagah ke maalik ka naam"
+      hi_deva: "जगह के मालिक का नाम"
+      en: "the owner's name"

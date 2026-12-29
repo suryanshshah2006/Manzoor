@@ -35,6 +35,7 @@ requirements:
     names: [owner_name]
     latest: [property_tax_receipt]
     quote: "any one of the documents as mentioned in list of documents appended to FORM GST REG-01 in support of ownership of the premises of the consenter should suffice. The list includes latest Property Tax receipt or Municipal Khata copy or copy of Electricity Bill. Any one of these documents or similar documents such as water bill or any document prescribed under the State or the local laws which clearly establishes the ownership of the premises by the consenter should suffice"
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
     source:
       title: "CBIC Instruction No. 03/2025-GST"
       clause: "Para 6A(iii)"
@@ -46,6 +47,7 @@ requirements:
     names: [owner_name]
     latest: []
     quote: "a consent letter in plain paper by the concerned owner of the premises"
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
     source:
       title: "CBIC Instruction No. 03/2025-GST"
       clause: "Para 6A(iii)"
@@ -57,6 +59,7 @@ requirements:
     names: [owner_name]
     latest: []
     quote: "a copy of the identity proof of the person granting consent"
+    cite: "CBIC Instruction 03/2025, para 6A(iii)"
     source:
       title: "CBIC Instruction No. 03/2025-GST"
       clause: "Para 6A(iii)"
@@ -68,8 +71,61 @@ requirements:
     names: [applicant_name]
     latest: [property_tax_receipt]
     quote: "The list includes latest Property Tax receipt or Municipal Khata copy or copy of Electricity Bill of the owner. In this regard, it is to be noted that any one of the documents mentioned in the said list or any similar document such as water bill or any other document prescribed under the State or the local laws which clearly establishes the ownership of the premises submitted by the applicant should suffice."
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
     source:
       title: "CBIC Instruction No. 03/2025-GST"
       clause: "Para 6A(i)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  # Rented premises. The source does not say whose name the agreement must show; an agreement
+  # is between the lessor and the tenant, so both are checked (the applicant's name is asked
+  # first).
+  rent_or_lease_agreement:
+    accepts: [rent_agreement]
+    names: [applicant_name, owner_name]
+    latest: []
+    quote: "In cases where premises is rented, the applicant is required to upload the valid Rent/Lease agreement"
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iia)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  ownership_proof_lessor:
+    accepts: [property_tax_receipt, municipal_khata, electricity_bill, water_bill]
+    names: [owner_name]
+    latest: [property_tax_receipt]
+    quote: "any one of the documents, mentioned in the indicative list of documents in FORM GST REG-01 to establish the ownership of the premise by the lessor. The list includes latest Property Tax receipt or Municipal Khata copy or copy of Electricity Bill. However, it has been observed that additional documents of the lessor are being sought by the field formations such as his PAN card, Aadhar Card, photograph of the lessor in front of/or inside the property, etc. It is hereby advised that any one of the documents mentioned in the said list or similar documents such as water bill or any document prescribed under the State or the local laws which clearly establishes the ownership of the premises by the lessor should be sufficient proof of the principal place of business."
+    cite: "CBIC Instruction 03/2025, para 6A(iia)"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iia)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  identity_proof_lessor:
+    accepts: [identity_document]
+    names: [owner_name]
+    latest: []
+    quote: "in case where Rent/Lease Agreement is not registered, then agreement alongwith any one of the documents mentioned in the above list and a copy of the identity proof of the lessor should be sufficient"
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iib)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+
+  # Rented, the connection in the tenant's name. The source does not ask for the latest bill.
+  utility_document_applicant:
+    accepts: [electricity_bill, water_bill]
+    names: [applicant_name]
+    latest: []
+    quote: "in case the electricity or water connection is in the name of the applicant tenant, the document evidencing the same alongwith the rent agreement should be accepted as a valid proof and no additional documents pertaining to the lessor should be sought."
+    cite: "CBIC Instruction 03/2025, para 6A(iib)"
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(iib)"
       url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
       retrieved_on: "2026-12-27"

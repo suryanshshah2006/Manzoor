@@ -179,19 +179,25 @@ class Reply:
             yield f"reply.letter.{key}", "en", entry.en
 
 
+DOCUMENT_GROUPS = ("details", "types", "verdicts", "findings", "tips", "refusals", "whose")
+
+
 @dataclass(frozen=True)
 class DocumentTexts:
     """The document check's texts: the questions for the plain-text details (names), a label
-    per document type, a headline per verdict, the text of each finding and the upload tips."""
+    per document type, a headline per verdict, the text of each finding, the upload tips,
+    the refusals, and whose name a document must show (without the name)."""
 
     details: Mapping[str, Text]  # exactly DOCUMENT_DETAILS
     types: Mapping[str, Text]  # exactly DOC_TYPES
     verdicts: Mapping[str, Text]  # exactly DOCUMENT_VERDICTS
     findings: Mapping[str, Text]  # exactly DOCUMENT_FINDINGS, with their {names}
-    tips: Mapping[str, Text]  # exactly DOCUMENT_TIPS: for the UI, around an upload
+    tips: Mapping[str, Text]  # exactly DOCUMENT_TIPS: for the UI, around the uploads
+    refusals: Mapping[str, Text]  # exactly DOCUMENT_REFUSALS: a file that was not checked
+    whose: Mapping[str, Text]  # exactly DOCUMENT_DETAILS: "the owner's name", for {whose}
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
-        for group in ("details", "types", "verdicts", "findings", "tips"):
+        for group in DOCUMENT_GROUPS:
             for key, text in getattr(self, group).items():
                 yield f"documents.{group}.{key}", text
 
@@ -257,7 +263,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         documents=DocumentTexts(
             *(
                 MappingProxyType({k: _text(v) for k, v in doc["documents"][group].items()})
-                for group in ("details", "types", "verdicts", "findings", "tips")
+                for group in DOCUMENT_GROUPS
             )
         ),
     )

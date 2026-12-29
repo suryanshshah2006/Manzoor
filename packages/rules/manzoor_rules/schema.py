@@ -174,7 +174,7 @@ DOCUMENTS_SCHEMA: dict[str, Any] = {
         "requirement": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["accepts", "names", "latest", "quote", "source"],
+            "required": ["accepts", "names", "latest", "quote", "cite", "source"],
             "properties": {
                 "accepts": {
                     "type": "array",
@@ -182,8 +182,9 @@ DOCUMENTS_SCHEMA: dict[str, Any] = {
                     "uniqueItems": True,
                     "items": {"enum": [t for t in DOC_TYPES if t != "other"]},
                 },
-                "names": {
+                "names": {  # at most two; a name_missing finding keeps whose name it is
                     "type": "array",
+                    "maxItems": 2,
                     "uniqueItems": True,
                     "items": {"enum": list(DOCUMENT_DETAILS)},
                 },
@@ -193,6 +194,7 @@ DOCUMENTS_SCHEMA: dict[str, Any] = {
                     "items": {"enum": list(DOC_TYPES)},
                 },
                 "quote": _TEXT,
+                "cite": _TEXT,
                 "source": _SOURCE,
             },
         }
@@ -295,15 +297,22 @@ REPLY_OPEN_ITEMS: dict[str, OpenItemSpec] = {
 # Document check: one headline per verdict, and the findings with their {names}. Only given
 # details ({name}) and type labels ({accepted}) go in: never anything read from a document.
 DOCUMENT_VERDICTS = ("OK", "FIX", "CHECK", "ASK_CA")
-# Tips the UI may show around an upload (no {names}).
-DOCUMENT_TIPS = ("upload",)
+# Texts the UI shows around the uploads (no {names}): the photo tip above the list, the line
+# under it that the check only helps, and, in place of the buttons, the line for an upload
+# the check does not cover (no documents.yaml entry).
+DOCUMENT_TIPS = ("upload", "final_say", "not_checked")
+# Why a file was not checked (no {names}): not a JPEG / PNG / PDF that can be opened, or over
+# the size limit. No call is made for either.
+DOCUMENT_REFUSALS = ("wrong_file", "too_big")
+# documents.whose: whose name a document must show, said without the name (one per
+# DOCUMENT_DETAILS key), for {whose} in a finding. A result text never contains a name.
 DOCUMENT_FINDINGS: dict[str, frozenset[str]] = {
     "not_legible": frozenset(),
     "maybe_unclear": frozenset(),
     "doc_small": frozenset(),
     "wrong_type": frozenset({"accepted"}),
-    "name_missing": frozenset({"name"}),
-    "name_spelling": frozenset(),
+    "name_missing": frozenset({"whose"}),  # documents.whose: never a name itself
+    "name_spelling": frozenset({"whose"}),  # documents.whose, as for name_missing
     "no_name_seen": frozenset(),
     "old_date": frozenset(),
     "no_date": frozenset(),
@@ -351,13 +360,23 @@ MESSAGES_SCHEMA: dict[str, Any] = {
         "documents": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["details", "types", "verdicts", "findings", "tips"],
+            "required": [
+                "details",
+                "types",
+                "verdicts",
+                "findings",
+                "tips",
+                "refusals",
+                "whose",
+            ],
             "properties": {
                 "details": _text_entries(dict.fromkeys(DOCUMENT_DETAILS)),
                 "types": _text_entries(dict.fromkeys(DOC_TYPES)),
                 "verdicts": _text_entries(dict.fromkeys(DOCUMENT_VERDICTS)),
                 "findings": _text_entries(DOCUMENT_FINDINGS),
                 "tips": _text_entries(dict.fromkeys(DOCUMENT_TIPS)),
+                "refusals": _text_entries(dict.fromkeys(DOCUMENT_REFUSALS)),
+                "whose": _text_entries(dict.fromkeys(DOCUMENT_DETAILS)),
             },
         },
         "speech": {

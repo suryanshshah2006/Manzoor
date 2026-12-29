@@ -14,11 +14,12 @@ from __future__ import annotations
 import json
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
 from manzoor_agents.llm import LLMError, LLMProvider
+from manzoor_agents.outcome import OUTCOME_QUESTION, chat_asks_about_outcome
 from manzoor_rules import (
     Conflict,
     Decision,
@@ -73,6 +74,9 @@ class Finished:
     result: Decision | Conflict
     explanations: tuple[ExplainedRequirement, ...]
     facts: Mapping[str, FactValue]
+    # fact -> the applicant's own words for each accepted answer (the evidence quote), for the
+    # CA brief only. Hidden from repr, so it cannot reach a log by accident.
+    evidence: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}), repr=False)
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,9 @@ class Escalation:
     text: str
     reason: str = ESCALATION_REASON
     rejected: str | None = None  # why the last answer was not accepted (a REJECTIONS code)
+    # fact -> the applicant's own words for each accepted answer (the evidence quote), for the
+    # CA brief only. Hidden from repr, so it cannot reach a log by accident.
+    evidence: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}), repr=False)
 
 
 @dataclass(frozen=True)
@@ -116,11 +123,14 @@ class Asked:
 
     fact: str
     question: str  # the plain question, in the chosen language
-    reask: str | None  # system.reask text, when this is a re-ask
+    reask: str | None  # system.reask (or system.outcome_question) text, when this is a re-ask
     facts: Mapping[str, FactValue]
     failed_tries: int = 0
     answers: tuple[str, ...] = ()
     rejected: str | None = None
+    # fact -> the applicant's own words for each accepted answer (the evidence quote), for the
+    # CA brief only. Hidden from repr, so it cannot reach a log by accident.
+    evidence: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}), repr=False)
 
     @property
     def text(self) -> str:
@@ -160,8 +170,11 @@ STATUS_UNCLEAR = "status_unclear"
 VALUE_NOT_ALLOWED = "value_not_allowed"
 EVIDENCE_NOT_FOUND = "evidence_not_found"
 VALIDATE_FAILED = "validate_failed"
+# OUTCOME_QUESTION: he asks whether he will get it ("Manzoor ho jaayega?", an approval word
+# with a question cue): the outcome reply, no LLM call, not a try
 REJECTIONS = (
     EMPTY,
+    OUTCOME_QUESTION,
     PROVIDER_ERROR,
     STATUS_UNCLEAR,
     VALUE_NOT_ALLOWED,
@@ -236,6 +249,14 @@ class _Rejected:
     reason: str
 
 
+@dataclass(frozen=True)
+class _Accepted:
+    """The answer was read: its value, and the words of the answer that say it."""
+
+    value: Any
+    evidence: str = field(repr=False)
+
+
 class IntakeAgent:
     def __init__(
         self, journey: Journey, messages: Messages, llm: LLMProvider, lang: str = "hi"
@@ -268,24 +289,32 @@ class IntakeAgent:
         return turn
 
     def start(
-        self, facts: Mapping[str, FactValue] | None = None, failed_tries: int = 0
+        self,
+        facts: Mapping[str, FactValue] | None = None,
+        failed_tries: int = 0,
+        evidence: Mapping[str, str] | None = None,
     ) -> Asked | Finished:
         """The first question for these facts, or Finished if the engine needs nothing more.
-        failed_tries: earlier failed tries on that first fact (see run)."""
+        failed_tries: earlier failed tries on that first fact (see run). evidence: his own
+        words for the facts already accepted, carried on to the next turn."""
         if not 0 <= failed_tries < MAX_TRIES:
             raise ValueError(f"failed_tries must be from 0 to {MAX_TRIES - 1}")
         known: dict[str, FactValue] = dict(facts or {})
+        words = MappingProxyType(dict(evidence or {}))
         result = evaluate(known, self.journey)
         if not isinstance(result, NeedsInfo):
-            return Finished(result, self._explain(result), MappingProxyType(known))
+            return Finished(result, self._explain(result), MappingProxyType(known), words)
         name = result.next_fact.name
         question = getattr(self.messages.questions[name].text, self.lang)
-        return Asked(name, question, None, MappingProxyType(known), failed_tries)
+        return Asked(name, question, None, MappingProxyType(known), failed_tries, evidence=words)
 
     def answer(self, asked: Asked, answer: str) -> Turn:
         """One answer to `asked`: the next question (or the same one again), or the end."""
         if not answer.strip():  # just pressed Enter: ask again, no LLM call, no try
             return replace(asked, reask=self._system("reask"), rejected=EMPTY)
+        if chat_asks_about_outcome(answer):  # only the officer decides: say so, no LLM, no try
+            reask = self._system(OUTCOME_QUESTION)
+            return replace(asked, reask=reask, rejected=OUTCOME_QUESTION)
         fact = self.journey.facts[asked.fact]
         known = dict(asked.facts)
         value = self._extract(fact, asked.question, answer, known)
@@ -297,9 +326,9 @@ class IntakeAgent:
                 self._system("service_unavailable"),
                 f"{type(value).__name__}: {value}",
             )
-        if not isinstance(value, _Rejected):
-            known[fact.name] = value
-            return self.start(known)
+        if isinstance(value, _Accepted):
+            known[fact.name] = value.value
+            return self.start(known, evidence={**asked.evidence, fact.name: value.evidence})
         answers = (*asked.answers, answer)
         if asked.failed_tries + 1 >= MAX_TRIES:
             return Escalation(
@@ -308,6 +337,7 @@ class IntakeAgent:
                 MappingProxyType(known),
                 self._system("escalation"),
                 rejected=value.reason,
+                evidence=asked.evidence,
             )
         return replace(
             asked,
@@ -360,7 +390,7 @@ class IntakeAgent:
             return _Rejected(VALIDATE_FAILED)
         if not isinstance(evidence, str) or not evidence_found(evidence, answer):
             return _Rejected(EVIDENCE_NOT_FOUND)
-        return value
+        return _Accepted(value, evidence)
 
     def _explain(self, result: Decision | Conflict) -> tuple[ExplainedRequirement, ...]:
         if isinstance(result, Decision):

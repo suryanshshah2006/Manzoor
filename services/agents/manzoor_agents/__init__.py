@@ -11,6 +11,16 @@ from manzoor_agents.documents import (
     read_document,
     render_findings,
 )
+from manzoor_agents.handoff import (
+    CaseFile,
+    Handoff,
+    HandoffPack,
+    HandoffRefused,
+    NoticeLine,
+    NoticeRecord,
+    build_handoff,
+    notice_record,
+)
 from manzoor_agents.intake import (
     ESCALATION_REASON,
     LANGUAGES,
@@ -50,6 +60,12 @@ from manzoor_agents.notice_reader import (
     notice_schema,
     read_notice,
 )
+from manzoor_agents.outcome import (
+    OUTCOME_QUESTION,
+    asks_about_outcome,
+    chat_asks_about_outcome,
+    without_address,
+)
 from manzoor_agents.preflight import (
     PreflightItem,
     PreflightKind,
@@ -61,8 +77,25 @@ from manzoor_agents.preflight import (
     summary,
 )
 from manzoor_agents.reply import LetterLine, OpenItem, ReplyDraft, draft_reply
+from manzoor_agents.whatif import (
+    WHATIF_REJECTIONS,
+    WhatIf,
+    WhatIfItem,
+    WhatIfReask,
+    WhatIfUnavailable,
+    read_whatif,
+    what_if,
+)
 
 __all__ = [
+    "CaseFile",
+    "Handoff",
+    "HandoffPack",
+    "HandoffRefused",
+    "NoticeLine",
+    "NoticeRecord",
+    "build_handoff",
+    "notice_record",
     "DocumentCheck",
     "DocumentNames",
     "DocumentRefused",
@@ -113,8 +146,19 @@ __all__ = [
     "item_text",
     "preflight",
     "summary",
+    "OUTCOME_QUESTION",
+    "asks_about_outcome",
+    "chat_asks_about_outcome",
+    "without_address",
     "LetterLine",
     "OpenItem",
     "ReplyDraft",
     "draft_reply",
+    "WHATIF_REJECTIONS",
+    "WhatIf",
+    "WhatIfItem",
+    "WhatIfReask",
+    "WhatIfUnavailable",
+    "read_whatif",
+    "what_if",
 ]

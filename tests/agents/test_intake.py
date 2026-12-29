@@ -7,10 +7,12 @@ from pathlib import Path
 import pytest
 from rules_helpers import (
     documents_section,
+    handoff_section,
     notice_section,
     preflight_section,
     reply_section,
     speech_section,
+    whatif_section,
 )
 
 from manzoor_agents import (
@@ -216,6 +218,80 @@ def test_blank_answer_after_a_failed_try_does_not_add_a_try(ppob) -> None:
     result = IntakeAgent(journey, messages, llm).run(Script("hmm", "", "wife", "nahi"))
     assert isinstance(result, Finished)
     assert len(llm.requests) == 3
+
+
+@pytest.mark.parametrize("lang", ["hi", "hi_deva", "en"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Manzoor ho jaayega?",
+        "pakka approve hoga na?",
+        "मंज़ूर हो जाएगा?",
+        "pakka ho jaayega na?",
+        "पास होगा?",
+        "kya mera registration pakka ho payega",  # kya ... ho
+        "Will it be approved",
+        "क्या यह मंज़ूर है",
+        "pakka milega na",
+    ],
+)
+def test_asking_for_the_outcome_gets_the_outcome_reply_and_is_not_a_try(
+    ppob, answer: str, lang: str
+) -> None:
+    journey, messages = ppob
+    unclear = {"value": None, "evidence": "", "status": "unclear"}
+    llm = FakeProvider([unclear, clear(SPOUSE, "wife ke naam"), clear(False, "nahi")])
+    agent = IntakeAgent(journey, messages, llm, lang=lang)
+    first = agent.start()
+    tried = agent.answer(first, "hmm")  # one unclear answer: one failed try
+    assert isinstance(tried, Asked) and tried.failed_tries == 1
+    turn = agent.answer(tried, answer)
+    reply = getattr(messages.system["outcome_question"], lang)
+    assert turn == Asked(
+        "premises_type",
+        first.question,
+        reply,
+        first.facts,
+        failed_tries=1,  # not counted: a second unclear answer would have escalated
+        answers=("hmm",),
+        rejected="outcome_question",
+    )
+    assert rejection_reason(turn) == "outcome_question" and len(llm.requests) == 1
+    # Still one more try left: a clear answer goes on.
+    done = agent.answer(agent.answer(turn, "wife ke naam"), "nahi")
+    assert isinstance(done, Finished) and len(llm.requests) == 3
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "haan pakka",
+        "pakka makaan hai",
+        "haan pakka hai",
+        "Haan, Manzoor bhai ki dukaan hai",  # an approval word, but no question cue
+        "Mere pass bijli ka bill hai?",  # a cue, but "pass" means "have"
+        "मेरे पास बिजली का बिल है?",
+        "घर के पास है?",
+        "Dukaan ghar mein hai?",  # a cue, no approval word
+    ],
+)
+def test_a_chat_answer_without_both_an_approval_word_and_a_cue_is_read(ppob, answer) -> None:
+    journey, messages = ppob
+    unclear = {"value": None, "evidence": "", "status": "unclear"}
+    llm = FakeProvider([unclear])
+    agent = IntakeAgent(journey, messages, llm)
+    turn = agent.answer(agent.start(), answer)
+    assert rejection_reason(turn) == "status_unclear"  # sent to the LLM as usual
+    assert llm.requests[0].user_message.endswith(f"<<<ANSWER\n{answer}\nANSWER>>>")
+
+
+def test_an_outcome_question_is_shown_with_the_question_in_run(ppob) -> None:
+    journey, messages = ppob
+    user = Script("Manzoor ho jaayega?", RAMESH_PREMISES, RAMESH_SEZ)
+    result = IntakeAgent(journey, messages, ramesh_llm()).run(user)
+    question = messages.questions["premises_type"].text.hi
+    assert user.asked[1] == f"{messages.system['outcome_question'].hi}\n{question}"
+    assert isinstance(result, Finished)
 
 
 def test_service_unavailable_carries_the_provider_error_for_debugging(ppob) -> None:
@@ -490,14 +566,18 @@ _REPLY = json.dumps(reply_section())
 _SPEECH = json.dumps(speech_section())
 _DOCUMENTS = json.dumps(documents_section())
 _PREFLIGHT = json.dumps(preflight_section())
+_WHATIF = json.dumps(whatif_section(facts=("a", "b")))
+_HANDOFF = json.dumps(handoff_section())
 MESSAGES_YAML = f"""
 documents: {_DOCUMENTS}
 notice: {_NOTICE}
 reply: {_REPLY}
 speech: {_SPEECH}
 preflight: {_PREFLIGHT}
+whatif: {_WHATIF}
+handoff: {_HANDOFF}
 system: {{reask: {TEXT}, name_reask: {TEXT}, escalation: {TEXT}, notice_escalation: {TEXT},
-  service_unavailable: {TEXT}}}
+  service_unavailable: {TEXT}, outcome_question: {TEXT}}}
 questions:
   a: {{hi: "A hi?", hi_deva: "A deva?", en: "A en?", answers: {{"true": {TEXT}, "false": {TEXT}}}}}
   b: {{hi: "B hi?", hi_deva: "B deva?", en: "B en?", answers: {{"true": {TEXT}, "false": {TEXT}}}}}
@@ -553,3 +633,32 @@ def test_journeys_with_number_or_str_facts_are_refused() -> None:
     toy = load_journey(JOURNEYS_DIR / "example_toy")
     with pytest.raises(ValueError, match="bool and enum facts only"):
         IntakeAgent(toy, messages=None, llm=FakeProvider([]))  # type: ignore[arg-type]
+
+
+def test_his_words_for_accepted_answers_are_carried_hidden_from_repr(ppob) -> None:
+    journey, messages = ppob
+    unclear = {"value": None, "evidence": "", "status": "unclear"}
+    llm = FakeProvider([clear(SPOUSE, "wife ke naam"), unclear, unclear])
+    agent = IntakeAgent(journey, messages, llm)
+    first = agent.start()
+    assert dict(first.evidence) == {}
+    second = agent.answer(first, RAMESH_PREMISES)
+    assert dict(second.evidence) == {"premises_type": "wife ke naam"}
+    retried = agent.answer(second, "hmm")  # a rejected answer keeps the words so far
+    assert dict(retried.evidence) == {"premises_type": "wife ke naam"}
+    escalated = agent.answer(retried, "pata nahi")
+    assert isinstance(escalated, Escalation)
+    assert dict(escalated.evidence) == {"premises_type": "wife ke naam"}
+    for turn in (second, retried, escalated):
+        assert "wife ke naam" not in repr(turn)
+
+
+def test_finished_carries_every_accepted_answers_words(ppob) -> None:
+    journey, messages = ppob
+    result = IntakeAgent(journey, messages, ramesh_llm()).run(Script(RAMESH_PREMISES, RAMESH_SEZ))
+    assert isinstance(result, Finished)
+    assert dict(result.evidence) == {
+        "premises_type": "ghar meri wife ke naam pe hai",
+        "in_sez": "SEZ mein nahi hai",
+    }
+    assert "wife" not in repr(result)

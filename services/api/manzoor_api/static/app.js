@@ -34,10 +34,16 @@ const UI = {
     voice: "Bolkar jawaab dein",
     voiceStop: "Rokein aur bhejein",
     youSaid: "Aapne kaha: {text}",
+    whatifVoice: "Bolkar poochhein",
     play: "Suniye",
     autoplay: "Auto-play",
     fixedTitle: "7 working days mein jawaab dein",
     takePhoto: "Photo lein",
+    snap: "Photo kheenchein",
+    retake: "Dobara",
+    closeCamera: "Band karein",
+    cameraPreview: "Camera ka preview",
+    cameraFailed: "Camera nahi khul paaya. Aap file chun kar bhej sakte hain.",
     chooseFile: "File chunein",
     checking: "Dekh rahe hain…",
     docChips: { OK: "OK", CHECK: "CHECK", FIX: "FIX", ASK_CA: "CA se baat karein" },
@@ -81,10 +87,16 @@ const UI = {
     voice: "बोलकर जवाब दें",
     voiceStop: "रोकें और भेजें",
     youSaid: "आपने कहा: {text}",
+    whatifVoice: "बोलकर पूछें",
     play: "सुनिए",
     autoplay: "ऑटो-प्ले",
     fixedTitle: "7 कार्य दिवस में जवाब दें",
     takePhoto: "फ़ोटो लें",
+    snap: "फ़ोटो खींचें",
+    retake: "दोबारा",
+    closeCamera: "बंद करें",
+    cameraPreview: "कैमरे का प्रीव्यू",
+    cameraFailed: "कैमरा नहीं खुल पाया। आप फ़ाइल चुनकर भेज सकते हैं।",
     chooseFile: "फ़ाइल चुनें",
     checking: "देख रहे हैं…",
     docChips: { OK: "OK", CHECK: "CHECK", FIX: "FIX", ASK_CA: "CA से बात करें" },
@@ -128,10 +140,16 @@ const UI = {
     voice: "Answer by voice",
     voiceStop: "Stop and send",
     youSaid: "You said: {text}",
+    whatifVoice: "Ask by voice",
     play: "Listen",
     autoplay: "Auto-play",
     fixedTitle: "Reply within 7 working days",
     takePhoto: "Take a photo",
+    snap: "Take the photo",
+    retake: "Retake",
+    closeCamera: "Close",
+    cameraPreview: "Camera preview",
+    cameraFailed: "The camera could not be opened. You can choose a file instead.",
     chooseFile: "Choose a file",
     checking: "Checking…",
     docChips: { OK: "OK", CHECK: "CHECK", FIX: "FIX", ASK_CA: "Talk to a CA" },
@@ -167,7 +185,7 @@ const BLANK = /\[[^[\]]+\]/g;
 const MAX_RECORDING_S = 25; // the API refuses longer recordings
 const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
 
-const state = { lang: "hi", sessionId: null, busy: false, autoplay: false, uploadsReady: false };
+const state = { lang: "hi", sessionId: null, busy: false, autoplay: false, uploadsReady: false, handoff: null };
 const $ = (id) => document.getElementById(id);
 
 function t(key) {
@@ -260,6 +278,9 @@ function setBusy(busy) {
   $("answer").disabled = busy;
   $("answer-form").querySelector("button[type=submit]").disabled = busy;
   if (!capture.active) $("voice").disabled = busy;
+  for (const node of document.querySelectorAll(".whatif-control")) {
+    if (!(capture.active && node === capture.ui?.button)) node.disabled = busy;
+  }
 }
 
 function endConversation() {
@@ -303,7 +324,7 @@ function showTurn(turn) {
     const reask = turn.reask ? el("span", { class: "reask" }, turn.reask) : null;
     const request = turn.detail
       ? { what: "detail", fact: turn.detail, reask: Boolean(turn.reask) }
-      : { what: "question", fact: turn.fact, reask: Boolean(turn.reask) };
+      : { what: "question", fact: turn.fact, reask: Boolean(turn.reask), outcome: Boolean(turn.outcome) };
     const voice = player(request);
     bubble("bot", reask, turn.question, voice.node);
     $("answer").focus();
@@ -313,6 +334,10 @@ function showTurn(turn) {
     setUploadsReady(true);
   } else if (turn.type === "escalation") {
     bubble("note", turn.text);
+    if (turn.handoff) {
+      state.handoff = turn.handoff;
+      bubble("bot", handoffBox());
+    }
     answersDone();
     $("restart-row").hidden = false;
   } else if (turn.type === "service_unavailable") {
@@ -401,6 +426,7 @@ function itemList(items) {
 }
 
 function showDecision(decision) {
+  state.handoff = decision.handoff;
   const cards = [];
   const summary = decision.upload.length ? player({ what: "result_summary" }) : null;
   if (summary) {
@@ -420,7 +446,9 @@ function showDecision(decision) {
   }
   if (decision.preflight) cards.push(preflightSection(decision.preflight));
   if (decision.ask_ca.length) {
-    cards.push(el("section", { class: "card gold" }, el("h3", {}, t("askCa")), itemList(decision.ask_ca)));
+    cards.push(
+      el("section", { class: "card gold" }, el("h3", {}, t("askCa")), itemList(decision.ask_ca), handoffBox()),
+    );
   }
   if (decision.not_needed.length) {
     cards.push(
@@ -432,6 +460,8 @@ function showDecision(decision) {
       ),
     );
   }
+  if (decision.whatif) cards.push(whatifSection(decision.whatif));
+  cards.push(el("section", { class: "card handoff-card" }, handoffBox()));
   $("result-cards").replaceChildren(...cards);
   $("result").hidden = false;
   if (decision.kind === "DECISION") $("notice").hidden = false;
@@ -483,13 +513,131 @@ function picker(label, accept, camera, item, result) {
   const input = el("input", attrs);
   const button = el("button", { type: "button", class: "btn btn-line doc-button" }, label);
   button.disabled = !state.uploadsReady;
-  button.addEventListener("click", () => input.click());
+  button.addEventListener("click", () => {
+    if (camera && !captureWorks()) openCamera(item, button, result, input);
+    else input.click();
+  });
   input.addEventListener("change", () => {
     const chosen = input.files[0];
     input.value = ""; // the same file can be picked again
     if (chosen) checkDocument(item, chosen, button, result);
   });
   return { button, input };
+}
+
+// ---- camera on a laptop -----------------------------------------------------------------
+// A phone or tablet opens its camera for <input capture>; a laptop ignores capture and shows
+// the file picker. There, "Photo lein" opens a dialog with a live preview instead. The photo
+// is drawn on a canvas, sent as a JPEG through checkDocument (the same path and limits as a
+// chosen file) and then dropped. The camera is stopped whenever the dialog closes: send,
+// close, Escape, an error, or the page being hidden.
+
+const camera = { dialog: null, stream: null };
+
+// Touch-first devices and mobile browsers honour capture: keep the plain input there.
+function captureWorks() {
+  if (navigator.userAgentData?.mobile) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+function stopCamera() {
+  for (const track of camera.stream?.getTracks() || []) track.stop();
+  camera.stream = null;
+}
+
+function closeCamera() {
+  if (camera.dialog?.open) camera.dialog.close(); // -> the close event stops the camera
+  else stopCamera();
+}
+
+// No camera, no permission or not a secure origin: say so, then the file picker.
+function cameraFailed(result, input) {
+  closeCamera();
+  result.replaceChildren(el("p", { class: "bubble note camera-failed" }, t("cameraFailed")));
+  input.click(); // may be refused without a fresh click: the "choose a file" button stays
+}
+
+async function openCamera(item, button, result, input) {
+  if (state.busy || !state.sessionId || camera.dialog) return;
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    cameraFailed(result, input);
+    return;
+  }
+  try {
+    camera.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+  } catch (error) {
+    console.warn(`Manzoor camera: ${error?.name || "error"}`); // the name only
+    cameraFailed(result, input);
+    return;
+  }
+  const video = el("video", { class: "camera-video", autoplay: "", playsinline: "", "aria-label": t("cameraPreview") });
+  video.muted = true;
+  video.srcObject = camera.stream;
+  const canvas = el("canvas", { class: "camera-shot", hidden: "", "aria-label": t("takePhoto") });
+  const snap = el("button", { type: "button", class: "btn btn-ink camera-snap", autofocus: "" }, t("snap"));
+  const retake = el("button", { type: "button", class: "btn btn-line camera-retake", hidden: "" }, t("retake"));
+  const send = el("button", { type: "button", class: "btn btn-ink camera-send", hidden: "" }, t("send"));
+  const close = el("button", { type: "button", class: "btn btn-line camera-close" }, t("closeCamera"));
+  const title = el("h2", { id: "camera-title", class: "camera-title" }, t("takePhoto"));
+  const dialog = el(
+    "dialog",
+    { class: "camera", "aria-labelledby": "camera-title" },
+    title,
+    el("div", { class: "camera-frame" }, video, canvas),
+    el("div", { class: "camera-actions" }, snap, retake, send, close),
+  );
+  let photo = null; // the snapshot, until it is sent or the dialog closes
+  const showShot = (taken) => {
+    video.hidden = taken;
+    canvas.hidden = !taken;
+    snap.hidden = taken;
+    retake.hidden = !taken;
+    send.hidden = !taken;
+    (taken ? send : snap).focus();
+  };
+  snap.addEventListener("click", async () => {
+    try {
+      const scale = Math.min(1, MAX_PHOTO_SIDE / Math.max(video.videoWidth, video.videoHeight));
+      if (!video.videoWidth || !Number.isFinite(scale)) return; // no frame yet
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      photo = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITY));
+      if (photo) showShot(true);
+    } catch {
+      cameraFailed(result, input);
+    }
+  });
+  retake.addEventListener("click", () => {
+    photo = null;
+    showShot(false);
+  });
+  send.addEventListener("click", () => {
+    const file = photo && new File([photo], "photo.jpg", { type: "image/jpeg" });
+    photo = null;
+    dialog.close();
+    if (file) checkDocument(item, file, button, result);
+  });
+  close.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    stopCamera();
+    photo = null;
+    canvas.width = 0; // drops the drawn photo
+    video.srcObject = null;
+    dialog.remove();
+    camera.dialog = null;
+    button.focus();
+  });
+  for (const track of camera.stream.getTracks()) {
+    track.addEventListener("ended", () => cameraFailed(result, input)); // unplugged, revoked
+  }
+  camera.dialog = dialog;
+  document.body.append(dialog);
+  dialog.showModal(); // Escape closes it; focus stays inside
 }
 
 // A JPEG or PNG longer than MAX_PHOTO_SIDE is redrawn smaller as a JPEG. Anything else (a
@@ -557,6 +705,7 @@ function showCheck(data, result) {
       ...data.findings.map((finding) => el("p", {}, finding.text)),
       el("span", { class: "cite" }, data.cite),
       voice.node,
+      data.verdict === "ASK_CA" ? handoffBox() : null,
     ),
   );
   if (state.autoplay) voice.play();
@@ -606,6 +755,7 @@ function showPreflight(data, result) {
       el("span", { class: "chip" }, group.chip),
       el("h4", {}, group.heading),
       el("ul", {}, ...group.items.map(preflightItem)),
+      group.kind === "ASK_CA" ? handoffBox() : null,
     ),
   );
   result.replaceChildren(
@@ -639,6 +789,115 @@ function preflightItem(item) {
   );
 }
 
+// ---- what-if ----------------------------------------------------------------------------
+// "Kya hota agar...?": a typed or spoken question, or an example chip (sent as its fact and
+// value, no LLM call). The server runs the rules on a copy of his answers: nothing he has
+// changes. A new question replaces the last result.
+
+const WHATIF_COLOUR = { added: "green", removed: "ink", no_longer_ca: "ink", ask_ca: "gold" };
+
+function whatifSection(box) {
+  const field = el("textarea", { id: "whatif-text", class: "whatif-control", rows: "2", maxlength: "1000" });
+  const ask = el("button", { type: "submit", class: "btn btn-ink whatif-control" }, box.button);
+  const voice = el("button", { type: "button", class: "btn btn-line whatif-control whatif-voice", "aria-pressed": "false" }, t("whatifVoice"));
+  const level = el("span", { class: "voice-level", "aria-hidden": "true", hidden: "" }, el("span"));
+  const timer = el("span", { class: "voice-timer", hidden: "" });
+  const said = el("div", { class: "whatif-said", "aria-live": "polite" });
+  const result = el("div", { class: "whatif-result", "aria-live": "polite" });
+  const ui = { button: voice, timer, level, out: said, result, idle: "whatifVoice" };
+  const form = el(
+    "form",
+    { class: "answer whatif-form", autocomplete: "off" },
+    el("label", { for: "whatif-text", class: "whatif-label" }, box.label),
+    field,
+    ask,
+    voiceSupport() ? el("div", { class: "voice-row" }, voice, level, timer) : null,
+  );
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = field.value.trim();
+    if (!text) return;
+    field.value = "";
+    runWhatIf({ text }, text, ui);
+  });
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  voice.addEventListener("click", () => toggleRecording("whatif", ui));
+  const chips = box.chips.map((chip) => {
+    const button = el("button", { type: "button", class: "btn btn-line whatif-chip whatif-control" }, chip.text);
+    button.addEventListener("click", () => runWhatIf({ fact: chip.fact, value: chip.value }, chip.text, ui));
+    return button;
+  });
+  return el(
+    "section",
+    { class: "card whatif" },
+    el("h3", {}, box.title),
+    chips.length ? el("div", { class: "whatif-chips" }, ...chips) : null,
+    form,
+    said,
+    result,
+  );
+}
+
+async function runWhatIf(body, asked, ui) {
+  if (state.busy || !state.sessionId) return;
+  ui.out.replaceChildren(el("p", { class: "bubble me" }, asked));
+  ui.result.replaceChildren(el("p", { class: "bubble wait" }, "..."));
+  setBusy(true);
+  try {
+    showWhatIf(await api(`/api/session/${state.sessionId}/whatif`, body), ui);
+  } catch (error) {
+    ui.result.replaceChildren(el("p", { class: "bubble note" }, error.message));
+  } finally {
+    setBusy(false);
+  }
+}
+
+function showWhatIf(data, ui) {
+  if (data.status !== "result") {
+    ui.result.replaceChildren(el("p", { class: "bubble note" }, data.text));
+    return;
+  }
+  const voice = player({ what: "whatif", fact: data.fact, value: data.value });
+  const parts = [el("p", { class: "whatif-changed" }, data.changed), voice.node];
+  if (data.more_question) {
+    parts.push(
+      el("p", { class: "whatif-more" }, data.more_question.text),
+      el("p", { class: "whatif-question" }, data.more_question.question),
+    );
+  }
+  if (data.no_change) parts.push(el("p", { class: "whatif-none" }, data.no_change));
+  for (const group of data.groups) {
+    if (group.key === "unchanged") {
+      parts.push(
+        el(
+          "details",
+          { class: "wi-group" },
+          el("summary", {}, `${group.heading} (${group.items.length})`),
+          itemList(group.items),
+        ),
+      );
+    } else {
+      parts.push(
+        el(
+          "div",
+          { class: `wi-group ${WHATIF_COLOUR[group.key] || "gold"}` },
+          el("h4", {}, group.heading),
+          group.note ? el("p", { class: "whatif-ca" }, group.note) : null,
+          group.items.length ? itemList(group.items) : null,
+        ),
+      );
+    }
+  }
+  parts.push(el("p", { class: "final-say" }, data.final_say));
+  ui.result.replaceChildren(el("div", { class: "whatif-card" }, ...parts));
+  if (state.autoplay) voice.play();
+}
+
 // ---- voice ------------------------------------------------------------------------------
 // Live: an AudioWorklet turns the microphone into 16 kHz PCM16 frames (~100 ms each), sent
 // over a WebSocket to our own server, which relays them to Sarvam; partial text shows as it
@@ -660,6 +919,19 @@ function voiceDebug(what, details) {
 }
 
 const capture = { active: false };
+
+// The chat's voice controls. A what-if box passes its own (see whatifSection).
+function chatVoice() {
+  return { button: $("voice"), timer: $("voice-timer"), level: $("voice-level"), out: null, idle: "voice" };
+}
+
+// A bubble for the recording in progress: in the chat, or in the what-if box.
+function voiceBubble(kind, ...children) {
+  if (capture.purpose !== "whatif") return bubble(kind, ...children);
+  const node = el("p", { class: `bubble ${kind}` }, ...children);
+  capture.ui.out.append(node);
+  return node;
+}
 
 function recordingType() {
   if (!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder)) return null;
@@ -683,15 +955,17 @@ function clock(seconds) {
 }
 
 function showRecording(active) {
-  $("voice").setAttribute("aria-pressed", String(active));
-  $("voice").textContent = t(active ? "voiceStop" : "voice");
-  $("voice-timer").hidden = !active;
-  $("voice-level").hidden = !active;
-  $("voice-timer").textContent = `0:00 / ${clock(MAX_RECORDING_S)}`;
-  $("voice-level").firstElementChild.style.width = "0%";
+  const { button, timer, level, idle } = capture.ui;
+  button.setAttribute("aria-pressed", String(active));
+  button.textContent = t(active ? "voiceStop" : idle);
+  timer.hidden = !active;
+  level.hidden = !active;
+  timer.textContent = `0:00 / ${clock(MAX_RECORDING_S)}`;
+  level.firstElementChild.style.width = "0%";
 }
 
-async function toggleRecording() {
+// purpose "answer": the chat's question; "whatif": a what-if question, with that box's ui.
+async function toggleRecording(purpose = "answer", ui = chatVoice()) {
   if (capture.active) {
     stopCapture();
     return;
@@ -724,7 +998,12 @@ async function toggleRecording() {
     return;
   }
   stopSpeech();
+  if (purpose === "whatif") {
+    ui.out.replaceChildren();
+    ui.result.replaceChildren();
+  }
   Object.assign(capture, {
+    purpose, ui,
     active: true, kind, stream, ctx: null, media: null, chunks: [], bytes: 0,
     started: performance.now(), recordFrom: null, ws: null, live: false, stopped: false,
     done: false, cancelled: false, autoStop: null, finalTimer: null, silenceCheck: null,
@@ -755,7 +1034,7 @@ async function toggleRecording() {
   showRecording(true);
   capture.timer = setInterval(() => {
     const elapsed = (performance.now() - capture.started) / 1000;
-    $("voice-timer").textContent = `${clock(elapsed)} / ${clock(MAX_RECORDING_S)}`;
+    capture.ui.timer.textContent = `${clock(elapsed)} / ${clock(MAX_RECORDING_S)}`;
     if (elapsed >= MAX_RECORDING_S - 0.3) stopCapture(); // stay inside the API's limit
   }, 200);
 }
@@ -797,7 +1076,7 @@ function onFrame({ pcm, level }) {
     voiceDebug("level", { second: capture.frames / 10, avgRms: (capture.secondSum / 10).toFixed(5), sent: capture.sent });
     capture.secondSum = 0;
   }
-  $("voice-level").firstElementChild.style.width = `${Math.min(100, Math.round(level * 400))}%`;
+  capture.ui.level.firstElementChild.style.width = `${Math.min(100, Math.round(level * 400))}%`;
   if (capture.live && capture.ws.readyState === WebSocket.OPEN) {
     capture.ws.send(pcm);
     capture.sent += 1;
@@ -840,7 +1119,8 @@ function openStream() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   let ws;
   try {
-    ws = new WebSocket(`${scheme}://${location.host}/api/session/${state.sessionId}/voice-stream`);
+    const query = capture.purpose === "whatif" ? "?purpose=whatif" : "";
+    ws = new WebSocket(`${scheme}://${location.host}/api/session/${state.sessionId}/voice-stream${query}`);
   } catch {
     return; // stays not live: the recording is uploaded at stop
   }
@@ -893,7 +1173,7 @@ function onStreamMessage(message) {
 
 function showPartial(text) {
   if (!text) return;
-  if (!capture.partial) capture.partial = bubble("me partial", "");
+  if (!capture.partial) capture.partial = voiceBubble("me partial", "");
   capture.partial.textContent = text;
 }
 
@@ -928,7 +1208,7 @@ function stopCapture() {
   capture.stopped = true;
   if (capture.cancelled) return;
   setBusy(true);
-  capture.wait = waiting();
+  capture.wait = voiceBubble("wait", "...");
   if (capture.live) {
     if (capture.ws.readyState === WebSocket.OPEN) capture.ws.send(JSON.stringify({ type: "stop" }));
     capture.finalTimer = setTimeout(fallBack, FINAL_TIMEOUT_MS);
@@ -1008,7 +1288,7 @@ function uploadRecording() {
   capture.chunks = [];
   if (capture.cancelled || !blob.size || !state.sessionId) return;
   setBusy(true);
-  capture.wait = waiting();
+  capture.wait = voiceBubble("wait", "...");
   uploadAudio(blob, seconds, type.includes("ogg") ? "answer.ogg" : "answer.webm");
 }
 
@@ -1017,6 +1297,7 @@ async function uploadAudio(blob, seconds, name) {
   const form = new FormData();
   form.append("audio", blob, name);
   form.append("duration_s", seconds.toFixed(2));
+  form.append("purpose", capture.purpose);
   try {
     voiceAnswered(await api(`/api/session/${state.sessionId}/voice-answer`, form));
   } catch (error) {
@@ -1038,12 +1319,14 @@ function voiceAnswered(turn) {
       partial.textContent = said;
       partial.classList.remove("partial");
     } else {
-      bubble("me", said);
+      voiceBubble("me", said);
     }
   } else {
     partial?.remove();
   }
-  if (turn) showTurn(turn);
+  if (!turn) return;
+  if (capture.purpose === "whatif") showWhatIf(turn, capture.ui);
+  else showTurn(turn);
 }
 
 function voiceFailed(error) {
@@ -1052,7 +1335,8 @@ function voiceFailed(error) {
   capture.partial?.remove();
   capture.partial = null;
   setBusy(false);
-  bubble("note", error.message);
+  voiceBubble("note", error.message);
+  if (capture.purpose === "whatif") return;
   if (error.status === 404 || error.status === 409) endConversation();
 }
 
@@ -1068,8 +1352,9 @@ function speechKey(request) {
   if (request.what === "result_summary") return `${state.sessionId}|result_summary`;
   if (request.what === "document") return `${state.sessionId}|document|${request.item}|${request.n}`;
   if (request.what === "preflight") return `${state.sessionId}|preflight|${request.n}`;
+  if (request.what === "whatif") return `${state.sessionId}|whatif|${request.fact}|${String(request.value)}`;
   if (request.what === "detail") return [state.lang, "detail", request.fact, request.reask ? 1 : 0].join("|");
-  return [state.lang, "question", request.fact || "", request.reask ? 1 : 0].join("|");
+  return [state.lang, "question", request.fact || "", request.reask ? 1 : 0, request.outcome ? 1 : 0].join("|");
 }
 
 function speechUrl(request) {
@@ -1205,7 +1490,8 @@ async function checkNotice(event) {
       });
       showReply(data.reply);
     } else {
-      $("notice-status").replaceChildren(el("p", { class: "bubble note" }, data.text));
+      const ca = data.type === "escalation" ? handoffBox() : null;
+      $("notice-status").replaceChildren(el("p", { class: "bubble note" }, data.text), ca || "");
     }
   } catch (error) {
     $("notice-status").replaceChildren(el("p", { class: "bubble note" }, error.message));
@@ -1234,7 +1520,41 @@ function showVerdicts(data) {
     el("h3", {}, t("fixedTitle")),
     ...data.fixed.map((line) => el("p", {}, line.text, citeLine(line.cites))),
   );
-  $("verdicts").replaceChildren(...cards, fixed);
+  const needsCa = data.verdicts.some((v) => v.verdict === "NEEDS_CA");
+  $("verdicts").replaceChildren(...cards, ...(needsCa ? [el("section", { class: "card gold" }, handoffBox())] : []), fixed);
+}
+
+// ---- CA file ------------------------------------------------------------------------------
+// Whenever the case goes to a CA, and always under the decision: open the English brief in a
+// new tab (print-ready), or copy its short summary for WhatsApp. He sends it himself; the page
+// sends nothing anywhere.
+
+function handoffBox() {
+  const texts = state.handoff;
+  if (!texts || !state.sessionId) return null;
+  const base = `/api/session/${encodeURIComponent(state.sessionId)}/handoff`;
+  const open = el("a", { class: "btn btn-line", href: base, target: "_blank", rel: "noopener" }, texts.button);
+  const status = el("span", { class: "copied", role: "status" });
+  const copy = el("button", { type: "button", class: "btn btn-line" }, texts.copy);
+  copy.addEventListener("click", () => copyHandoff(`${base}.txt`, status));
+  return el(
+    "div",
+    { class: "handoff" },
+    el("div", { class: "copy-row" }, open, copy, status),
+    el("p", { class: "handoff-note" }, texts.note),
+  );
+}
+
+async function copyHandoff(url, status) {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(String(response.status));
+    await navigator.clipboard.writeText(await response.text());
+    status.textContent = state.handoff.copied;
+  } catch {
+    window.open(url, "_blank", "noopener");
+    status.textContent = state.handoff.copy_failed;
+  }
 }
 
 // ---- reply ------------------------------------------------------------------------------
@@ -1314,11 +1634,15 @@ document.addEventListener("DOMContentLoaded", () => {
   $("restart").addEventListener("click", startSession);
   $("sample").addEventListener("click", useSample);
   $("notice-form").addEventListener("submit", checkNotice);
-  $("voice").addEventListener("click", toggleRecording);
+  $("voice").addEventListener("click", () => toggleRecording());
   $("autoplay").addEventListener("change", (event) => {
     state.autoplay = event.target.checked;
   });
   $("voice-row").hidden = !voiceSupport();
+  window.addEventListener("pagehide", closeCamera);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) closeCamera();
+  });
   trackHeaderHeight();
   applyLabels();
   startSession();

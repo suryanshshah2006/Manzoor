@@ -42,7 +42,7 @@ async def manzoor_error(request: Request, exc: ManzoorError) -> JSONResponse:
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request) if _size_ok(request) else _too_large()
-    response.headers["Content-Security-Policy"] = CSP
+    response.headers.setdefault("Content-Security-Policy", CSP)  # unless a route set its own
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"

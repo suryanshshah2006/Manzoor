@@ -144,6 +144,30 @@ def preflight_section() -> dict[str, Any]:
     }
 
 
+def whatif_section(
+    examples: dict[str, Any] | None = None, facts: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """A valid messages.yaml `whatif` section (fresh dicts), with these examples (none) and a
+    label for each of these facts (the journey's bool and enum facts)."""
+    from manzoor_rules import LANGS, WHATIF_TEXTS
+
+    return {
+        **{
+            key: {lang: " ".join([key, *(f"{{{n}}}" for n in sorted(names))]) for lang in LANGS}
+            for key, names in WHATIF_TEXTS.items()
+        },
+        "facts": {name: {"label": {lang: f"{name} label" for lang in LANGS}} for name in facts},
+        "examples": examples or {},
+    }
+
+
+def handoff_section() -> dict[str, Any]:
+    """A valid messages.yaml `handoff` section (fresh dicts)."""
+    from manzoor_rules import HANDOFF_TEXTS, LANGS
+
+    return {key: {lang: f"{key} text" for lang in LANGS} for key in HANDOFF_TEXTS}
+
+
 def documents_section() -> dict[str, Any]:
     """A valid messages.yaml `documents` section (fresh dicts)."""
     from manzoor_rules import (

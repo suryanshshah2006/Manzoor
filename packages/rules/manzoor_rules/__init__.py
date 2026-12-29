@@ -1,5 +1,6 @@
 """Manzoor deterministic rules engine (no LLM, no network, no randomness)."""
 
+from manzoor_rules.clauses import CLAUSES_FILE, Clauses, load_clauses
 from manzoor_rules.documents import (
     DOCUMENTS_FILE,
     DocumentRule,
@@ -49,6 +50,7 @@ from manzoor_rules.schema import (
     DOCUMENT_REFUSALS,
     DOCUMENT_TIPS,
     DOCUMENT_VERDICTS,
+    HANDOFF_TEXTS,
     NOTICE_FIXED,
     NOTICE_VERDICTS,
     PREFLIGHT_KINDS,
@@ -57,9 +59,13 @@ from manzoor_rules.schema import (
     REPLY_LETTER,
     REPLY_OPEN_ITEMS,
     SPEECH_TEXTS,
+    WHATIF_TEXTS,
 )
 
 __all__ = [
+    "CLAUSES_FILE",
+    "Clauses",
+    "load_clauses",
     "ALLOWED_PHRASES",
     "BANNED_WORDING",
     "DOC_TYPES",
@@ -87,6 +93,8 @@ __all__ = [
     "PREFLIGHT_KINDS",
     "PREFLIGHT_TEXTS",
     "SPEECH_TEXTS",
+    "HANDOFF_TEXTS",
+    "WHATIF_TEXTS",
     "Explanation",
     "LetterText",
     "Messages",

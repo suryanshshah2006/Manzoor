@@ -1,6 +1,6 @@
 """Load and validate a journey's messages.yaml: system texts, questions per fact, explanations,
 the notice texts of the REG-03 checker, the texts of the REG-04 reply draft, the texts of
-the document check and of the pre-flight check.
+the document check, of the pre-flight check and of the what-if questions.
 
 Loading and checking only. Nothing here renders, fills in or chooses text.
 """
@@ -32,6 +32,7 @@ from manzoor_rules.schema import (
     REPLY_LETTER,
     REPLY_OPEN_ITEMS,
     SPEECH_TEXTS,
+    WHATIF_TEXTS,
 )
 
 MESSAGES_FILE = "messages.yaml"
@@ -214,6 +215,15 @@ class Messages:
     speech: Mapping[str, Text]  # exactly SPEECH_TEXTS: texts only text-to-speech reads out
     documents: DocumentTexts
     preflight: Mapping[str, Text]  # exactly PREFLIGHT_TEXTS: the pre-flight check
+    whatif: Mapping[str, Text]  # exactly WHATIF_TEXTS: the what-if questions
+    handoff: Mapping[str, Text]  # exactly HANDOFF_TEXTS: the CA handoff file buttons
+    # fact -> value ("true" / "false" or the enum value) -> an example what-if question, in
+    # chip order; only bool and enum facts, each value one of that fact's
+    whatif_examples: Mapping[str, Mapping[str, Text]]
+    # fact -> its short label in the what-if card; every bool and enum fact
+    whatif_labels: Mapping[str, Text]
+    # fact -> value -> a short value label, where the answer label is long (else the answer)
+    whatif_values: Mapping[str, Mapping[str, Text]]
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
         """(where, text) for every system text, question, answer label, explanation and
@@ -232,6 +242,18 @@ class Messages:
         yield from self.documents.all_texts()
         for key, text in self.preflight.items():
             yield f"preflight.{key}", text
+        for key, text in self.whatif.items():
+            yield f"whatif.{key}", text
+        for key, text in self.handoff.items():
+            yield f"handoff.{key}", text
+        for name, examples in self.whatif_examples.items():
+            for value, text in examples.items():
+                yield f"whatif.examples.{name}.{value}", text
+        for name, label in self.whatif_labels.items():
+            yield f"whatif.facts.{name}.label", label
+        for name, values in self.whatif_values.items():
+            for value, text in values.items():
+                yield f"whatif.facts.{name}.values.{value}", text
 
 
 def load_messages(path: str | Path, journey: Journey) -> Messages:
@@ -271,7 +293,33 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
             )
         ),
         preflight=MappingProxyType({key: _text(raw) for key, raw in doc["preflight"].items()}),
+        handoff=MappingProxyType({key: _text(raw) for key, raw in doc["handoff"].items()}),
+        whatif=MappingProxyType(
+            {
+                key: _text(raw)
+                for key, raw in doc["whatif"].items()
+                if key not in ("examples", "facts")
+            }
+        ),
+        whatif_examples=MappingProxyType(
+            {
+                name: MappingProxyType({value: _text(raw) for value, raw in examples.items()})
+                for name, examples in doc["whatif"]["examples"].items()
+            }
+        ),
+        whatif_labels=MappingProxyType(
+            {name: _text(raw["label"]) for name, raw in doc["whatif"]["facts"].items()}
+        ),
+        whatif_values=MappingProxyType(
+            {
+                name: MappingProxyType({v: _text(t) for v, t in raw["values"].items()})
+                for name, raw in doc["whatif"]["facts"].items()
+                if "values" in raw
+            }
+        ),
     )
+    problems += _example_problems(doc["whatif"]["examples"], journey)
+    problems += _label_problems(doc["whatif"]["facts"], journey)
     problems += _notice_problems(messages.notice, journey)
     problems += _reply_problems(messages.reply)
     for key, text in messages.speech.items():
@@ -282,6 +330,16 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         where = f"{MESSAGES_FILE}: preflight.{key}"
         problems += _placeholder_problems(where, text, PREFLIGHT_TEXTS[key])
         problems += _missing_placeholder_problems(where, text, PREFLIGHT_TEXTS[key])
+    for key, text in messages.whatif.items():
+        where = f"{MESSAGES_FILE}: whatif.{key}"
+        problems += _placeholder_problems(where, text, WHATIF_TEXTS[key])
+        problems += _missing_placeholder_problems(where, text, WHATIF_TEXTS[key])
+    for name, examples in messages.whatif_examples.items():
+        for value, text in examples.items():
+            where = f"{MESSAGES_FILE}: whatif.examples.{name}.{value}"
+            problems += _placeholder_problems(where, text, frozenset())
+    for key, text in messages.handoff.items():
+        problems += _placeholder_problems(f"{MESSAGES_FILE}: handoff.{key}", text, frozenset())
     for where, text in messages.documents.all_texts():
         names = DOCUMENT_FINDINGS.get(where.removeprefix("documents.findings."), frozenset())
         problems += _placeholder_problems(f"{MESSAGES_FILE}: {where}", text, names)
@@ -290,7 +348,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         (where, lang, getattr(text, lang)) for where, text in messages.all_texts() for lang in LANGS
     ]
     for where, lang, value in [*texts, *messages.reply.all_texts()]:
-        strict = where.startswith(("notice.", "reply.", "preflight."))  # no accusing words
+        strict = where.startswith(("notice.", "reply.", "preflight.", "whatif.", "handoff."))
         document = where.startswith("documents.")  # never "valid" either
         allowed = ALLOWED_PHRASES.get((where, lang))
         for word in find_banned_wording(value, strict, allowed, document):
@@ -450,6 +508,37 @@ def _question_problems(questions: dict[str, Any], journey: Journey) -> list[str]
         problems += [
             f"{MESSAGES_FILE}: question {name!r}: answer {value!r} is not a value of this fact"
             for value in sorted(given - expected)
+        ]
+    return problems
+
+
+def _label_problems(facts: dict[str, Any], journey: Journey) -> list[str]:
+    """Every bool and enum fact has a what-if label, no other fact does, and each short
+    value label is for one of that fact's values."""
+    wanted = {f.name for f in journey.facts.values() if f.type in (FactType.BOOL, FactType.ENUM)}
+    problems = [
+        f"{MESSAGES_FILE}: whatif.facts: no label for fact {name!r}"
+        for name in sorted(wanted - set(facts))
+    ]
+    values = {name: raw.get("values", {}) for name, raw in facts.items()}
+    return problems + _example_problems(values, journey, "whatif.facts")
+
+
+def _example_problems(
+    examples: dict[str, Any], journey: Journey, what: str = "whatif example"
+) -> list[str]:
+    """Each what-if example (or short value label) is for a declared bool or enum fact and
+    one of its values."""
+    problems = []
+    for name, values in examples.items():
+        fact = journey.facts.get(name)
+        if fact is None or fact.type not in (FactType.BOOL, FactType.ENUM):
+            problems.append(f"{MESSAGES_FILE}: {what} {name!r}: not a bool or enum fact")
+            continue
+        expected = {"true", "false"} if fact.type is FactType.BOOL else set(fact.allowed)
+        problems += [
+            f"{MESSAGES_FILE}: {what} {name!r}: {value!r} is not a value of this fact"
+            for value in sorted(set(values) - expected)
         ]
     return problems
 

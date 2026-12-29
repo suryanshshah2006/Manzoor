@@ -254,6 +254,11 @@ blockquote {
 .letter mark { background: var(--gold); color: var(--ink); padding: 0 0.15em; border-radius: 2px; }
 .copy-row { display: flex; align-items: center; gap: 0.75rem; margin: 0.6rem 0 1.25rem; }
 .copied { font: 500 0.8rem/1 var(--mono); color: var(--green); }
+/* CA file: open the brief, copy its summary, and the line that he sends it himself */
+.handoff { margin-top: 0.75rem; }
+.handoff .copy-row { flex-wrap: wrap; margin: 0.4rem 0 0.35rem; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.handoff-note { margin: 0; font-size: 0.85rem; color: var(--ink-2); }
 .reply-list h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
 .reply-list ul { margin: 0; padding-left: 1.2rem; }
 .reply-list li { margin: 0 0 0.35rem; }
@@ -271,3 +276,32 @@ blockquote {
   .bubble { animation: rise 0.18s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 }
+
+/* what-if ("Kya hota agar...?") */
+.whatif-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.8rem; }
+.whatif-chip { font-size: 0.9rem; padding: 0.35rem 0.7rem; border-radius: 999px; }
+.whatif-label { flex-basis: 100%; font-size: 0.92rem; color: var(--ink-2); }
+.whatif-said, .whatif-result { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.8rem; }
+.whatif-said .bubble.me { align-self: flex-end; }
+.whatif-changed { margin: 0 0 0.5rem; font-weight: 600; }
+.whatif-more { margin: 0.6rem 0 0.2rem; font-weight: 600; }
+.whatif-question { margin: 0; padding: 0.5rem 0.7rem; border-left: 3px solid var(--gold); background: #fffdf7; }
+.whatif-ca { margin: 0.6rem 0 0; padding: 0.5rem 0.7rem; background: var(--gold-soft); border: 1px solid #b08a2e; border-radius: var(--radius); }
+.whatif-none { margin: 0.6rem 0 0; }
+.wi-group { margin-top: 0.8rem; padding: 0.7rem 0.8rem; border-radius: var(--radius); background: #fffdf7; border: 1px solid rgba(22, 26, 26, 0.25); }
+.wi-group h4 { margin: 0 0 0.5rem; font-size: 0.98rem; }
+.wi-group summary { cursor: pointer; font-weight: 600; }
+.wi-group.green { border: 2px solid var(--green); }
+.wi-group.green h4 { color: var(--green); }
+.wi-group.gold { background: var(--gold-soft); border: 2px solid var(--gold); }
+.wi-group.ink { border: 2px solid var(--ink); }
+
+/* camera dialog on a laptop ("Photo lein") */
+dialog.camera { width: min(40rem, calc(100vw - 2rem)); padding: 1rem; border: 2px solid var(--ink); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
+dialog.camera::backdrop { background: rgba(22, 26, 26, 0.55); }
+.camera-title { margin: 0 0 0.75rem; font-size: 1.1rem; }
+.camera-frame { background: #000; border-radius: var(--radius); overflow: hidden; }
+.camera-video, .camera-shot { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; }
+.camera-video[hidden], .camera-shot[hidden] { display: none; }
+.camera-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.camera-actions .camera-close { margin-left: auto; }

@@ -2,6 +2,11 @@
 
 A session holds the conversation, the names asked for the document check (repr hidden) and,
 per checked document, only its verdict and finding codes: never the file or what was read.
+Its turn also holds the applicant's own words for each accepted answer (the evidence quote),
+for the CA brief only: in memory, gone when the session expires, never logged or sent back
+except in that brief. For the CA handoff it also keeps the day it started, whether the
+pre-flight check was run, and of a checked notice only the verdicts and the English draft
+(never the notice's text).
 
 At most MAX_SESSIONS live at once; a session expires TTL_S seconds after its last use. When
 the store is full, expired sessions are dropped first, then the least recently used one.
@@ -15,8 +20,9 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 
-from manzoor_agents import Asked, DocumentNames, Escalation, Finished
+from manzoor_agents import Asked, DocumentNames, Escalation, Finished, NoticeRecord
 
 MAX_SESSIONS = 100
 TTL_S = 30 * 60
@@ -47,6 +53,9 @@ class Session:
     names: DocumentNames = field(default_factory=DocumentNames)  # its repr hides the names
     asking: str | None = None  # the DOCUMENT_DETAILS key asked now, after the decision
     checks: dict[str, CheckRecord] = field(default_factory=dict)  # requirement id -> record
+    started: date = field(default_factory=date.today)  # the session date on the CA brief
+    preflight_run: bool = False  # the pre-flight check was run at least once
+    notice: NoticeRecord | None = None  # the last checked notice: verdicts and draft only
 
 
 class SessionStore:

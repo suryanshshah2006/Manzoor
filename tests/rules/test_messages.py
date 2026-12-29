@@ -9,10 +9,12 @@ import pytest
 import yaml
 from rules_helpers import (
     documents_section,
+    handoff_section,
     notice_section,
     preflight_section,
     reply_section,
     speech_section,
+    whatif_section,
     write_journey,
 )
 
@@ -62,7 +64,14 @@ def test_system_texts_are_exactly_the_five_reviewed_ones(ppob) -> None:
     assert (
         tuple(messages.system)
         == SYSTEM_KEYS
-        == ("reask", "name_reask", "escalation", "notice_escalation", "service_unavailable")
+        == (
+            "reask",
+            "name_reask",
+            "escalation",
+            "notice_escalation",
+            "service_unavailable",
+            "outcome_question",
+        )
     )
     name = messages.system["name_reask"]
     assert (name.hi, name.en) == (
@@ -180,12 +189,24 @@ BANNED_IN_TEST = [
 ]  # fmt: skip
 
 
+# The app's own name, only in the one sentence of the handoff note that says it sends nothing.
+APP_NAME_SENTENCES = {
+    "hi": "Manzoor kuch bhi kahin nahi bhejta.",
+    "hi_deva": "मंज़ूर कुछ भी कहीं नहीं भेजता।",
+    "en": "Manzoor does not send anything anywhere.",
+}
+
+
 def test_no_banned_word_anywhere_in_either_script(ppob) -> None:
     _, messages = ppob
     patterns = [re.compile(unicodedata.normalize("NFC", p), re.IGNORECASE) for p in BANNED_IN_TEST]
     for where, text in messages.all_texts():
         for lang in LANGS:
             value = unicodedata.normalize("NFC", getattr(text, lang))
+            if where == "handoff.note":  # only the exact sentence, once, at the end
+                sentence = unicodedata.normalize("NFC", APP_NAME_SENTENCES[lang])
+                assert value.count(sentence) == 1 and value.endswith(sentence), lang
+                value = value.replace(sentence, " ")
             hits = [p.pattern for p in patterns if p.search(value)]
             assert not hits, (where, lang, hits)
 
@@ -302,6 +323,8 @@ def _base_messages() -> dict:
         "reply": reply_section(),
         "speech": speech_section(),
         "preflight": preflight_section(),
+        "whatif": whatif_section(facts=("a", "b", "colour")),
+        "handoff": handoff_section(),
         "documents": documents_section(),
     }
 
@@ -432,6 +455,29 @@ REFUSALS = [
     ("preflight text accusing the officer",
      _mutated(lambda d: d["preflight"]["check"].update(en="This query is illegal.")),
      "preflight.check.en: banned wording"),
+    ("no whatif section", _mutated(lambda d: d.pop("whatif")), "'whatif' is a required property"),
+    ("whatif changed line without {new}",
+     _mutated(lambda d: d["whatif"]["changed"].update(
+         hi="{question} {old}", hi_deva="{question} {old}", en="{question} {old}")),
+     "whatif.changed.hi: must use {new}"),
+    ("whatif text claiming an outcome",
+     _mutated(lambda d: d["whatif"]["final_say"].update(en="This would be approved.")),
+     "whatif.final_say.en: banned wording"),
+    ("whatif example for an unknown fact",
+     _mutated(lambda d: d["whatif"]["examples"].update(ghost={"true": dict(TEXT)})),
+     "whatif example 'ghost': not a bool or enum fact"),
+    ("whatif example for a number fact",
+     _mutated(lambda d: d["whatif"]["examples"].update(n={"true": dict(TEXT)})),
+     "whatif example 'n': not a bool or enum fact"),
+    ("whatif example for a value the fact does not have",
+     _mutated(lambda d: d["whatif"]["examples"].update(colour={"blue": dict(TEXT)})),
+     "whatif example 'colour': 'blue' is not a value of this fact"),
+    ("whatif example with a placeholder",
+     _mutated(lambda d: d["whatif"]["examples"].update(a={"true": {**TEXT, "en": "{n}?"}})),
+     "whatif.examples.a.true.en: placeholder {n} is not allowed here (allowed: none)"),
+    ("whatif example claiming an outcome",
+     _mutated(lambda d: d["whatif"]["examples"].update(a={"false": {**TEXT, "en": "Guaranteed?"}})),
+     "whatif.examples.a.false.en: banned wording"),
     ("no plain name for a requirement", _mutated(lambda d: d["notice"]["documents"].clear()),
      "notice.documents: no plain name for requirement 'req1'"),
     ("plain name for an unknown requirement",
@@ -581,8 +627,29 @@ def test_approval_anywhere_else_is_still_refused(tmp_path: Path, where, value) -
     assert any("banned wording" in p and "pprov" in p for p in info.value.problems)
 
 
-def test_only_one_exception_exists() -> None:
-    assert ALLOWED_PHRASES == {("reply.letter.unlisted_document", "en"): PHRASE_8VI}
+def test_only_these_exceptions_exist() -> None:
+    assert ALLOWED_PHRASES == {
+        ("reply.letter.unlisted_document", "en"): PHRASE_8VI,
+        **{("handoff.note", lang): sentence for lang, sentence in APP_NAME_SENTENCES.items()},
+    }
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_app_name_exception_is_only_that_sentence_in_that_text(tmp_path, lang) -> None:
+    """Elsewhere in the note, or in any other text, the app name is still refused."""
+    with pytest.raises(JourneyLoadError, match=r"handoff\.note.*banned wording"):
+        _load(
+            tmp_path,
+            _with(["handoff", "note", lang], f"Manzoor bhejta hai. {APP_NAME_SENTENCES[lang]}"),
+        )
+    with pytest.raises(JourneyLoadError, match=r"handoff\.copy.*banned wording"):
+        _load(tmp_path, _with(["handoff", "copy", lang], APP_NAME_SENTENCES[lang]))
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_handoff_texts_take_no_placeholders(tmp_path, lang) -> None:
+    with pytest.raises(JourneyLoadError, match=r"handoff\.button.*placeholder"):
+        _load(tmp_path, _with(["handoff", "button", lang], "File {n}"))
 
 
 @pytest.mark.parametrize("lang", LANGS)

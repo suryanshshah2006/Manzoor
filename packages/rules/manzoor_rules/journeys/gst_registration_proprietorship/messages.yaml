@@ -3,7 +3,8 @@
 # explanation_key in rules.yaml must be here, no extras, cites must match the rule clauses,
 # and no wording may claim an outcome (approved / manzoor / pakka / guaranteed / ...).
 # Explanations say only what the cited paragraph of CBIC Instruction 03/2025 says.
-# system: fixed texts the intake agent shows (re-ask prefix, escalation, service unavailable).
+# system: fixed texts the intake agent shows (re-ask prefix, escalation, service unavailable,
+# and the reply to "will it be approved?").
 
 system:
   reask:
@@ -26,6 +27,10 @@ system:
     hi: "Abhi system mein dikkat hai. Thodi der baad phir koshish karein."
     hi_deva: "अभी सिस्टम में दिक़्क़त है। थोड़ी देर बाद फिर कोशिश करें।"
     en: "The system has a problem right now. Please try again in a little while."
+  outcome_question:  # he asks whether it will be approved: never answered, never sent to an LLM
+    hi: "Registration hoga ya nahi, yeh main nahi bata sakta; yeh faisla adhikari ka hai. Main sirf yeh bata sakta hoon ki CBIC ke nirdesh ke hisaab se aapko kya chahiye."
+    hi_deva: "रजिस्ट्रेशन होगा या नहीं, यह मैं नहीं बता सकता; यह फ़ैसला अधिकारी का है। मैं सिर्फ़ यह बता सकता हूँ कि CBIC के निर्देश के हिसाब से आपको क्या चाहिए।"
+    en: "I can't tell you whether the registration will go through; that decision is the officer's. I can only tell you what CBIC's instruction says you need."
 
 questions:
   premises_type:
@@ -46,7 +51,7 @@ questions:
       "false": {hi: "Nahi", hi_deva: "नहीं", en: "No"}
   rent_agreement_available:
     hi: "Kya is jagah ka rent agreement (kiraye ka agreement) aapke paas hai?"
-    hi_deva: "क्या इस जगह का किरायानामा (रेंट एग्रीमेंट) आपके पास है?"
+    hi_deva: "क्या इस जगह का किरायानामा आपके पास है?"
     en: "Do you have a rent or lease agreement for this place?"
     answers:
       "true": {hi: "Haan, hai", hi_deva: "हाँ, है", en: "Yes, I have one"}
@@ -104,7 +109,7 @@ explanations:
   rent_or_lease_agreement.i.not_on_this_pathway:
     cite: "CBIC Instruction 03/2025, para 6A(i)"
     hi: "Aapke case mein rent agreement zaroori nahi hai."
-    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है।"
+    hi_deva: "आपके मामले में किरायानामा ज़रूरी नहीं है।"
     en: "A rent or lease agreement is not needed in your situation."
   rent_or_lease_agreement.iia.required:
     cite: "CBIC Instruction 03/2025, para 6A(iia)"
@@ -114,12 +119,12 @@ explanations:
   rent_or_lease_agreement.v.not_on_this_pathway:
     cite: "CBIC Instruction 03/2025, para 6A(v)"
     hi: "Aapke case mein rent agreement zaroori nahi hai."
-    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है।"
+    hi_deva: "आपके मामले में किरायानामा ज़रूरी नहीं है।"
     en: "A rent or lease agreement is not needed in your situation."
   rent_or_lease_agreement.iii.should_not_be_sought:
     cite: "CBIC Instruction 03/2025, para 6A(iii)"
     hi: "Aapke case mein rent agreement zaroori nahi hai, aur CBIC ke nirdesh ke mutabik officer ko yeh nahi maangna chahiye."
-    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
+    hi_deva: "आपके मामले में किरायानामा ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को यह नहीं माँगना चाहिए।"
     en: "A rent or lease agreement is not needed in your situation, and CBIC's instruction says officers should not ask for it."
   rent_or_lease_agreement.iva.required:
     cite: "CBIC Instruction 03/2025, para 6A(iva)"
@@ -129,7 +134,7 @@ explanations:
   rent_or_lease_agreement.ivb.not_on_this_pathway:
     cite: "CBIC Instruction 03/2025, para 6A(ivb)"
     hi: "Aapke case mein rent agreement zaroori nahi hai."
-    hi_deva: "आपके मामले में किरायानामा (रेंट एग्रीमेंट) ज़रूरी नहीं है।"
+    hi_deva: "आपके मामले में किरायानामा ज़रूरी नहीं है।"
     en: "A rent or lease agreement is not needed in your situation."
 
   # ---- ownership_proof_lessor
@@ -494,7 +499,7 @@ notice:
       en: "proof that you own the place"
     rent_or_lease_agreement:
       hi: "rent agreement"
-      hi_deva: "किरायानामा (रेंट एग्रीमेंट)"
+      hi_deva: "किरायानामा"
       en: "a rent or lease agreement"
     ownership_proof_lessor:
       hi: "jagah makaan maalik ki hone ka saboot"
@@ -904,3 +909,196 @@ preflight:
     hi: "Is jaanch mein koi baat saamne nahi aayi."
     hi_deva: "इस जाँच में कोई बात सामने नहीं आई।"
     en: "This check found nothing to point out."
+# whatif: the what-if questions ("Kya hota agar...?"). The rules engine runs on his facts
+# with one value changed; his real answers are never changed. Texts never say "approved".
+# examples: one example question per fact and value, for the chips; their order here is the
+# chip order (our choice: the facts a person can most easily change come first).
+# The CA handoff file: a brief in English for his CA, which he opens, prints or copies and sends
+# himself. Nothing is sent by the app.
+handoff:
+  button:
+    hi: "CA ke liye file banayein"
+    hi_deva: "CA के लिए फ़ाइल बनाएँ"
+    en: "Make a file for your CA"
+  copy:
+    hi: "WhatsApp ke liye copy karein"
+    hi_deva: "WhatsApp के लिए कॉपी करें"
+    en: "Copy for WhatsApp"
+  copied:
+    hi: "Copy ho gaya. Ab WhatsApp mein paste karein."
+    hi_deva: "कॉपी हो गया। अब WhatsApp में पेस्ट करें।"
+    en: "Copied. Now paste it into WhatsApp."
+  copy_failed:
+    hi: "Copy nahi ho paaya; text naye tab mein khul gaya hai."
+    hi_deva: "कॉपी नहीं हो पाया; टेक्स्ट नए टैब में खुल गया है।"
+    en: "Could not copy; the text has opened in a new tab."
+  note:
+    hi: "Yeh file sirf aapke CA ke liye hai; ise aap khud bhejte hain. Manzoor kuch bhi kahin nahi bhejta."
+    hi_deva: "यह फ़ाइल सिर्फ़ आपके CA के लिए है; इसे आप ख़ुद भेजते हैं। मंज़ूर कुछ भी कहीं नहीं भेजता।"
+    en: "This file is only for your CA; you send it yourself. Manzoor does not send anything anywhere."
+
+whatif:
+  title:
+    hi: "Kya hota agar…?"
+    hi_deva: "क्या होता अगर…?"
+    en: "What if…?"
+  label:
+    hi: "Apna sawaal likhein ya bolein"
+    hi_deva: "अपना सवाल लिखें या बोलें"
+    en: "Type or say your question"
+  button:
+    hi: "Poochhein"
+    hi_deva: "पूछें"
+    en: "Ask"
+  final_say:
+    hi: "Yeh sirf ek andaaza hai; aapke asli jawaab nahi badle."
+    hi_deva: "यह सिर्फ़ एक अंदाज़ा है; आपके असली जवाब नहीं बदले।"
+    en: "This is only a what-if; your real answers have not changed."
+  # A re-ask is two lines: why (reask, or same_value for the answer he already gave), then
+  # reask_examples.
+  reask:
+    hi: "Is sawaal se samajh nahi aaya ki aapka kaunsa jawaab badle."
+    hi_deva: "इस सवाल से समझ नहीं आया कि आपका कौन सा जवाब बदले।"
+    en: "I could not tell which of your answers this would change."
+  same_value:
+    hi: "Yeh pehle se aapka jawaab hai."
+    hi_deva: "यह पहले से आपका जवाब है।"
+    en: "That is already your answer."
+  reask_examples:
+    hi: "Apne kisi ek jawaab ko badal kar poochhein, jaise: Agar bijli ka bill mere naam pe ho jaaye toh? Ya: Agar jagah meri apni ho toh?"
+    hi_deva: "अपने किसी एक जवाब को बदलकर पूछें, जैसे: अगर बिजली का बिल मेरे नाम पर हो जाए तो? या: अगर जगह मेरी अपनी हो तो?"
+    en: "Ask by changing one of your answers, for example: What if the electricity bill were in my name? Or: What if the place were my own?"
+  changed:
+    hi: "{label}: {old} → {new}"
+    hi_deva: "{label}: {old} → {new}"
+    en: "{label}: {old} → {new}"
+  changed_spoken:  # read aloud: no arrow
+    hi: "{label}: pehle {old}, ab {new}."
+    hi_deva: "{label}: पहले {old}, अब {new}।"
+    en: "{label}: was {old}, now {new}."
+  changed_spoken_not_asked:
+    hi: "{label}: {new}. Yeh aapse poocha nahi gaya tha."
+    hi_deva: "{label}: {new}। यह आपसे पूछा नहीं गया था।"
+    en: "{label}: {new}. You were not asked this."
+  not_asked:
+    hi: "yeh aapse poocha nahi gaya"
+    hi_deva: "यह आपसे पूछा नहीं गया"
+    en: "you were not asked this"
+  heading_added:
+    hi: "Yeh naye chahiye honge"
+    hi_deva: "ये नए चाहिए होंगे"
+    en: "These would be needed"
+  heading_removed:
+    hi: "Yeh zaroori nahi rahenge"
+    hi_deva: "ये ज़रूरी नहीं रहेंगे"
+    en: "These would no longer be needed"
+  heading_no_longer_ca:
+    hi: "CA ki zaroorat nahi rahegi"
+    hi_deva: "CA की ज़रूरत नहीं रहेगी"
+    en: "Would no longer need a CA"
+  heading_unchanged:
+    hi: "Yeh waise hi rahenge"
+    hi_deva: "ये वैसे ही रहेंगे"
+    en: "These stay the same"
+  heading_ask_ca:
+    hi: "Inke liye kisi CA se baat karni hogi"
+    hi_deva: "इनके लिए किसी CA से बात करनी होगी"
+    en: "These would need a CA"
+  more_question:
+    hi: "Is par ek aur sawaal hoga:"
+    hi_deva: "इस पर एक और सवाल होगा:"
+    en: "This would need one more question:"
+  no_change:
+    hi: "Isse aapke documents ki list nahi badlegi."
+    hi_deva: "इससे आपके दस्तावेज़ों की सूची नहीं बदलेगी।"
+    en: "This would not change your list of documents."
+  summary_added:
+    hi: "Naye chahiye honge: {n}."
+    hi_deva: "नए चाहिए होंगे: {n}।"
+    en: "Would be needed: {n}."
+  summary_removed:
+    hi: "Zaroori nahi rahenge: {n}."
+    hi_deva: "ज़रूरी नहीं रहेंगे: {n}।"
+    en: "No longer needed: {n}."
+  summary_no_longer_ca:
+    hi: "CA ki zaroorat nahi rahegi: {n}."
+    hi_deva: "CA की ज़रूरत नहीं रहेगी: {n}।"
+    en: "Would no longer need a CA: {n}."
+  summary_ca:
+    hi: "Kisi CA se baat karni hogi: {n}."
+    hi_deva: "किसी CA से बात करनी होगी: {n}।"
+    en: "Would need a CA: {n}."
+  # Short labels for the changed line: one per bool or enum fact, and short value labels
+  # where the answer label is long (other values use the answer label).
+  facts:
+    premises_type:
+      label:
+        hi: "Jagah kiski hai"
+        hi_deva: "जगह किसकी है"
+        en: "Whose place it is"
+      values:
+        owned_by_spouse_or_relative_or_other:
+          hi: "Pati ya patni, rishtedaar ya kisi aur ki"
+          hi_deva: "पति या पत्नी, रिश्तेदार या किसी और की"
+          en: "A spouse's, a relative's or someone else's"
+        shared:
+          hi: "Share ki hui"
+          hi_deva: "साझा की हुई"
+          en: "Shared"
+    in_sez:
+      label:
+        hi: "SEZ mein hai"
+        hi_deva: "SEZ में है"
+        en: "In an SEZ"
+    rent_agreement_available:
+      label:
+        hi: "Rent agreement hai"
+        hi_deva: "किरायानामा है"
+        en: "Has a rent agreement"
+      values:
+        "true":
+          hi: "Haan"
+          hi_deva: "हाँ"
+          en: "Yes"
+    utility_in_applicant_name:
+      label:
+        hi: "Bijli ya paani ka connection aapke naam pe"
+        hi_deva: "बिजली या पानी का कनेक्शन आपके नाम पर"
+        en: "Electricity or water connection in your name"
+      values:
+        "true":
+          hi: "Haan"
+          hi_deva: "हाँ"
+          en: "Yes"
+    rent_agreement_registered:
+      label:
+        hi: "Rent agreement registered hai"
+        hi_deva: "किरायानामा रजिस्टर्ड है"
+        en: "Rent agreement registered"
+      values:
+        "true":
+          hi: "Haan"
+          hi_deva: "हाँ"
+          en: "Yes"
+        "false":
+          hi: "Nahi"
+          hi_deva: "नहीं"
+          en: "No"
+  examples:
+    utility_in_applicant_name:
+      "true": {hi: "Agar bijli ka bill mere naam pe ho jaaye toh?", hi_deva: "अगर बिजली का बिल मेरे नाम पर हो जाए तो?", en: "What if the electricity bill were in my name?"}
+      "false": {hi: "Agar bijli ka bill mere naam pe na ho toh?", hi_deva: "अगर बिजली का बिल मेरे नाम पर न हो तो?", en: "What if the electricity bill were not in my name?"}
+    rent_agreement_registered:
+      "true": {hi: "Agar rent agreement registered ho jaaye toh?", hi_deva: "अगर किरायानामा रजिस्टर्ड हो जाए तो?", en: "What if the rent agreement were registered?"}
+      "false": {hi: "Agar rent agreement registered na ho toh?", hi_deva: "अगर किरायानामा रजिस्टर्ड न हो तो?", en: "What if the rent agreement were not registered?"}
+    rent_agreement_available:
+      "true": {hi: "Agar mere paas rent agreement ho toh?", hi_deva: "अगर मेरे पास किरायानामा हो तो?", en: "What if I had a rent agreement?"}
+      "false": {hi: "Agar mere paas rent agreement na ho toh?", hi_deva: "अगर मेरे पास किरायानामा न हो तो?", en: "What if I had no rent agreement?"}
+    premises_type:
+      "owned_by_applicant": {hi: "Agar jagah meri apni ho toh?", hi_deva: "अगर जगह मेरी अपनी हो तो?", en: "What if the place were my own?"}
+      "rented_or_leased": {hi: "Agar jagah kiraye ki ho toh?", hi_deva: "अगर जगह किराये की हो तो?", en: "What if the place were rented?"}
+      "owned_by_spouse_or_relative_or_other": {hi: "Agar jagah pati ya patni, rishtedaar ya kisi aur ki ho toh?", hi_deva: "अगर जगह पति या पत्नी, रिश्तेदार या किसी और की हो तो?", en: "What if the place belonged to my spouse, a relative or someone else?"}
+      "shared": {hi: "Agar jagah kisi ke saath share ki hui ho toh?", hi_deva: "अगर जगह किसी के साथ साझा की हुई हो तो?", en: "What if the place were shared with someone?"}
+    in_sez:
+      "true": {hi: "Agar jagah SEZ mein ho toh?", hi_deva: "अगर जगह SEZ में हो तो?", en: "What if the place were in an SEZ?"}
+      "false": {hi: "Agar jagah SEZ mein na ho toh?", hi_deva: "अगर जगह SEZ में न हो तो?", en: "What if the place were not in an SEZ?"}

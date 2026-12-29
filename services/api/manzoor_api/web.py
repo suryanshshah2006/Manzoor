@@ -11,6 +11,12 @@ Text-to-speech reads out only messages.yaml texts: the current question, the upl
 title and the plain names of the documents to upload, or a document check's headline and
 findings (never a name: "the owner's name"). Never the reply letter.
 
+What-if: after a Decision the applicant may ask, typed or spoken, what would change if one of
+his answers were different. One LLM call reads which fact and value he means (checked like an
+intake answer); the rules engine then runs on a copy of his facts. Nothing in the session
+changes: not his facts, the Decision, the names or the document checks. The question is never
+logged or kept.
+
 Document check: after a Decision, the names the documents need (DOCUMENT_DETAILS) are asked as
 chat questions, typed or spoken, and answered without the LLM: they are kept in the session
 only, never logged. A document is the raw request body (Content-Type: image/jpeg, image/png or
@@ -21,6 +27,7 @@ written to disk, logged or kept. The session keeps only requirement -> verdict +
 from __future__ import annotations
 
 import logging
+import secrets
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -41,33 +48,50 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from manzoor_agents import (
+    OUTCOME_QUESTION,
     Asked,
     DocumentRefused,
     Escalation,
     Finished,
+    Handoff,
+    HandoffPack,
+    HandoffRefused,
     IntakeAgent,
     NoticeEscalation,
     NoticeRead,
+    NoticeRecord,
     PreflightItem,
     PreflightKind,
     PreflightPack,
     PreflightRefused,
     ServiceUnavailable,
+    WhatIf,
+    WhatIfReask,
+    WhatIfUnavailable,
+    build_handoff,
     draft_reply,
     item_text,
+    notice_record,
     preflight,
     read_document,
     read_notice,
+    read_whatif,
     rejection_reason,
     render_findings,
     render_notice,
+    what_if,
 )
 from manzoor_agents import summary as preflight_summary
 from manzoor_agents.documents import FILE_TYPES, MAX_BYTES
 from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider
+from manzoor_agents.whatif import LISTS as WHATIF_LISTS
+from manzoor_agents.whatif import SAME_VALUE, changed_text, chips, text_of, value_key
+from manzoor_agents.whatif import spoken as whatif_spoken
+from manzoor_api.handoff_page import page_csp, render_html, render_text
 from manzoor_api.pricing import Pricing
 from manzoor_api.sessions import CheckRecord, Session, SessionStore
 from manzoor_api.settings import Settings, get_settings
@@ -76,12 +100,14 @@ from manzoor_api.voice_stream import BadFrame, Relay
 from manzoor_rules import (
     DOCUMENT_DETAILS,
     JOURNEYS_DIR,
+    Clauses,
     Decision,
     DocumentRule,
     ImageQuality,
     Journey,
     Messages,
     Status,
+    load_clauses,
     load_document_rules,
     load_image_quality,
     load_journey,
@@ -150,6 +176,12 @@ def get_documents() -> tuple[Mapping[str, DocumentRule], ImageQuality]:
     return load_document_rules(PACK, journey), load_image_quality(PACK)
 
 
+@lru_cache(maxsize=1)
+def get_clauses() -> Clauses:
+    journey, _ = get_pack()
+    return load_clauses(PACK, journey)
+
+
 def get_store() -> SessionStore:
     return _STORE
 
@@ -212,6 +244,7 @@ Realtime = Annotated[RealtimeSTT | None, Depends(get_realtime)]
 Cache = Annotated[AudioCache, Depends(get_audio_cache)]
 Store = Annotated[SessionStore, Depends(get_store)]
 Documents = Annotated[tuple[Mapping[str, DocumentRule], ImageQuality], Depends(get_documents)]
+ClauseTexts = Annotated[Clauses, Depends(get_clauses)]
 
 
 # ---- request bodies --------------------------------------------------------------------------
@@ -226,10 +259,23 @@ class TextIn(BaseModel):
 
 
 class SpeakIn(BaseModel):
-    what: Literal["question", "result_summary", "detail", "document", "preflight"]
+    what: Literal["question", "result_summary", "detail", "document", "preflight", "whatif"]
     fact: str | None = None  # a question of this journey (or, for detail, a detail key)
     reask: bool = False  # with fact: read the re-ask line first, as that bubble showed it
+    outcome: bool = False  # with reask: that line was the outcome reply, not the re-ask
     item: str | None = None  # for document: the requirement id of a checked document
+    value: bool | str | None = None  # for whatif: with fact, the what-if value
+
+
+class WhatIfIn(BaseModel):
+    """A typed question (text), or a chip: fact and value, which needs no LLM call."""
+
+    text: str | None = None
+    fact: str | None = None
+    value: bool | str | None = None
+
+
+Purpose = Literal["answer", "whatif"]  # what a recording is for: the chat, or a what-if
 
 
 @dataclass(frozen=True)
@@ -287,9 +333,11 @@ def voice_answer(
     llm: LLM,
     stt: STT,
     store: Store,
+    purpose: Annotated[Purpose, Form()] = "answer",
 ) -> dict[str, Any]:
     """duration_s: the length the browser recorded. WAV is measured here instead; other
-    formats cannot be measured without a decoder, so the browser's figure is used."""
+    formats cannot be measured without a decoder, so the browser's figure is used.
+    purpose: "answer" (the chat's question) or "whatif" (a what-if question)."""
     session = _live(store, session_id)
     kind = base_type(audio.content_type or "")
     try:
@@ -310,7 +358,7 @@ def voice_answer(
         raise ManzoorError(413, f"The recording is too long: at most {MAX_AUDIO_SECONDS:g} s.")
     _, messages = pack
     with _busy(session):
-        _require_question(session)  # before paying for speech-to-text
+        _require(session, purpose)  # before paying for speech-to-text
         language_code, mode = STT_OPTIONS[session.lang]
         try:
             heard = stt.transcribe(data, kind, language_code, mode, audio_seconds=seconds)
@@ -321,8 +369,8 @@ def voice_answer(
         finally:
             del data  # the audio is not needed after this request
         _check_size(heard, MAX_ANSWER_CHARS, "answer")
-        result = _read_answer(session, heard, pack, llm, "voice upload")  # as typed text
-    return {**_answer_view(session, result, messages), "heard": heard}
+        view = _reply(session, heard, pack, llm, "voice upload", purpose)  # as typed text
+    return {**view, "heard": heard}
 
 
 @router.post("/session/{session_id}/speak")
@@ -348,11 +396,17 @@ def speak(
     elif body.what == "preflight":  # counts only, from the same items the page shows
         items = _preflight_items(session, pack, get_documents()[0])
         text = preflight_summary(items, messages, text_lang)
+    elif body.what == "whatif":  # the changed fact and counts only, worked out again
+        result = what_if(_decided(session), body.fact or "", body.value, *pack)
+        if not isinstance(result, WhatIf):
+            raise ManzoorError(409, "There is no what-if result to read out.")
+        text = whatif_spoken(result, messages, text_lang)
     else:
         if body.what == "question" and body.fact is not None:
             if body.fact not in messages.questions:
                 raise ManzoorError(422, "Unknown question.")
-            turn = Asked(body.fact, "", "reask" if body.reask else None, {})
+            rejected = OUTCOME_QUESTION if body.outcome else None
+            turn = Asked(body.fact, "", "reask" if body.reask else None, {}, rejected=rejected)
         text = spoken_text(turn, body.what, messages, text_lang)
     key = AudioCache.key(language_code, text)
     audio = cache.get(key)
@@ -381,6 +435,7 @@ def preflight_check(
     rules, _ = documents
     with _busy(session):
         items = _preflight_items(session, pack, rules)
+        session.preflight_run = True  # for the CA brief: it was run
     return preflight_view(items, session, messages, rules)
 
 
@@ -459,6 +514,97 @@ def _preflight_item_view(
     }
 
 
+@router.post("/session/{session_id}/whatif")
+def whatif(session_id: str, body: WhatIfIn, pack: Pack, llm: LLM, store: Store) -> dict[str, Any]:
+    """A what-if: a typed question (one LLM call), or a chip's fact and value (no LLM call).
+    The session's facts, Decision, names and document checks are never changed."""
+    session = _live(store, session_id)
+    if body.text is not None:
+        _check_size(body.text, MAX_ANSWER_CHARS, "question")
+    with _busy(session):
+        if body.text is not None:
+            result = _read_whatif(session, body.text, pack, llm, "typed")
+        else:
+            result = what_if(_decided(session), body.fact or "", body.value, *pack)
+            _log_whatif(result, "chip")
+    return whatif_view(result, pack[1], session.lang)
+
+
+def whatif_view(
+    result: WhatIf | WhatIfReask | WhatIfUnavailable, messages: Messages, lang: str
+) -> dict[str, Any]:
+    """{"type": "whatif", "status": "result" | "reask" | "service_unavailable", ...}. A
+    result: the changed fact, then the lists that are not empty (each item with its text and
+    cite), or the one more question; always the final_say line. The CA line is only the
+    ask_ca group's note: a Conflict, which has no lists, gets that group with no items."""
+    texts = messages.whatif
+    if isinstance(result, WhatIfUnavailable):
+        unavailable = getattr(messages.system["service_unavailable"], lang)
+        return {"type": "whatif", "status": "service_unavailable", "text": unavailable}
+    if isinstance(result, WhatIfReask) and result.reason == OUTCOME_QUESTION:  # alone
+        text = getattr(messages.system[OUTCOME_QUESTION], lang)
+        return {"type": "whatif", "status": "reask", "text": text}
+    if isinstance(result, WhatIfReask):
+        why = texts["same_value" if result.reason == SAME_VALUE else "reask"]
+        text = f"{getattr(why, lang)} {getattr(texts['reask_examples'], lang)}"
+        return {"type": "whatif", "status": "reask", "text": text}
+    more = None
+    if result.next_fact is not None:
+        more = {
+            "text": getattr(texts["more_question"], lang),
+            "question": getattr(messages.questions[result.next_fact].text, lang),
+        }
+    decided = isinstance(result.outcome, Decision)
+    ca_line = getattr(messages.system["escalation"], lang)
+    groups = [
+        {
+            "key": key,
+            "heading": getattr(texts[f"heading_{key}"], lang),
+            "items": [_whatif_item(item, messages, lang) for item in getattr(result, key)],
+            "note": ca_line if key == "ask_ca" else None,
+        }
+        for key in WHATIF_LISTS
+        if getattr(result, key) or (key == "ask_ca" and result.needs_ca)
+    ]
+    return {
+        "type": "whatif",
+        "status": "result",
+        "fact": result.fact,
+        "value": result.new,
+        "changed": changed_text(result, messages, lang),
+        "more_question": more,
+        "no_change": getattr(texts["no_change"], lang) if decided and not result.changes else None,
+        "groups": groups,
+        "final_say": getattr(texts["final_say"], lang),
+    }
+
+
+def _whatif_item(item: Any, messages: Messages, lang: str) -> dict[str, Any]:
+    return {
+        "requirement": item.requirement_id,
+        "name": getattr(messages.notice.documents[item.requirement_id], lang),
+        "text": text_of(item.text_key, messages, lang),
+        "cites": list(filter(None, (item.cite,))),
+    }
+
+
+def whatif_box(finished: Finished, messages: Messages, lang: str) -> dict[str, Any]:
+    """The what-if box's texts, and up to three example chips from his own path."""
+    journey = get_pack()[0]
+    texts = messages.whatif
+    return {
+        **{key: getattr(texts[key], lang) for key in ("title", "label", "button")},
+        "chips": [
+            {
+                "text": getattr(messages.whatif_examples[name][value_key(value)], lang),
+                "fact": name,
+                "value": value,
+            }
+            for name, value in chips(finished, journey, messages)
+        ],
+    }
+
+
 @router.websocket("/session/{session_id}/voice-stream")
 async def voice_stream(
     websocket: WebSocket,
@@ -467,8 +613,10 @@ async def voice_stream(
     llm: LLM,
     realtime: Realtime,
     store: Store,
+    purpose: Purpose = "answer",
 ) -> None:
-    """Live transcription, then the same answer path as typed text. Every outcome is one
+    """Live transcription, then the same path as typed text: the chat's answer, or with
+    ?purpose=whatif a what-if question. Every outcome is one
     JSON message before the server closes: {"type": "turn", "turn": {...}}, {"type":
     "fallback"} (upload the recording instead) or {"type": "error", "status", "detail"}.
     Without a usable LLM the handshake is refused (HTTP 503): the page then falls back to
@@ -482,7 +630,7 @@ async def voice_stream(
         await _ws_end(websocket, {"type": "error", "status": 409, "detail": _BUSY})
         return
     try:
-        await _stream_answer(websocket, session, pack, llm, realtime)
+        await _stream_answer(websocket, session, pack, llm, realtime, purpose)
     except WebSocketDisconnect:
         log.info("voice stream: the browser left")
     finally:
@@ -495,9 +643,12 @@ async def _stream_answer(
     pack: tuple[Journey, Messages],
     llm: LLMProvider,
     realtime: RealtimeSTT | None,
+    purpose: Purpose,
 ) -> None:
-    if not _answerable(session):
-        await _ws_end(websocket, {"type": "error", "status": 409, "detail": _ENDED})
+    try:
+        _require(session, purpose)
+    except ManzoorError as exc:
+        await _ws_end(websocket, {"type": "error", "status": 409, "detail": exc.detail})
         return
     if realtime is None:
         log.warning("voice stream: speech is not set up, browser falls back to upload")
@@ -526,8 +677,8 @@ async def _stream_answer(
             detail = f"The answer is too long: at most {MAX_ANSWER_CHARS:,} characters."
             await _ws_end(websocket, {"type": "error", "status": 413, "detail": detail})
             return
-        result = await run_in_threadpool(_read_answer, session, heard, pack, llm, "voice stream")
-        turn = {**_answer_view(session, result, pack[1]), "heard": heard}
+        view = await run_in_threadpool(_reply, session, heard, pack, llm, "voice stream", purpose)
+        turn = {**view, "heard": heard}
         await _ws_end(websocket, {"type": "turn", "turn": turn})
     finally:
         await stream.close()  # code 1000: Sarvam leaves closing the session to us
@@ -572,6 +723,11 @@ def notice(
                 409, "Answer the questions first: a notice is checked against a decided pathway."
             )
         result = read_notice(body.text, turn.result, llm, messages, session.lang)
+        if isinstance(result, NoticeRead):  # for the CA brief: verdicts and English draft only
+            draft = draft_reply(result.report, turn.result, messages, "en")
+            session.notice = notice_record(result.report, draft)
+        elif isinstance(result, NoticeEscalation):
+            session.notice = NoticeRecord(escalated=True)
     if isinstance(result, NoticeRead):
         log.info("notice read: %d demand(s)", len(result.report.verdicts))
         return _notice_view(result, turn.result, messages, session.lang)
@@ -658,6 +814,41 @@ async def _body(request: Request) -> bytes | None:
     return bytes(data)
 
 
+@router.get("/session/{session_id}/handoff")
+def handoff(
+    session_id: str, pack: Pack, documents: Documents, clauses: ClauseTexts, store: Store
+) -> Response:
+    """The CA brief, a print-ready English page. Built from the session only: no LLM call,
+    nothing written or logged. 409 while a question is still open."""
+    brief = _handoff(_live(store, session_id), pack, documents, clauses)
+    nonce = secrets.token_urlsafe(16)
+    return HTMLResponse(
+        render_html(brief, nonce), headers={"Content-Security-Policy": page_csp(nonce)}
+    )
+
+
+@router.get("/session/{session_id}/handoff.txt")
+def handoff_text(
+    session_id: str, pack: Pack, documents: Documents, clauses: ClauseTexts, store: Store
+) -> Response:
+    """The CA brief's short summary (under MAX_TEXT_CHARS), to paste into WhatsApp."""
+    brief = _handoff(_live(store, session_id), pack, documents, clauses)
+    return PlainTextResponse(render_text(brief))
+
+
+def _handoff(
+    session: Session,
+    pack: tuple[Journey, Messages],
+    documents: tuple[Mapping[str, DocumentRule], ImageQuality],
+    clauses: Clauses,
+) -> Handoff:
+    with _busy(session):
+        try:
+            return build_handoff(session, HandoffPack(*pack, documents[0], clauses))
+        except HandoffRefused:
+            raise ManzoorError(409, _NOT_DECIDED) from None
+
+
 @router.get("/sample-notice")
 def sample_notice() -> dict[str, str]:
     return {"text": SAMPLE_NOTICE.read_text(encoding="utf-8")}
@@ -686,6 +877,55 @@ def _answerable(session: Session) -> bool:
 def _require_question(session: Session) -> None:
     if not _answerable(session):
         raise ManzoorError(409, _ENDED)
+
+
+_NOT_DECIDED = "There is no decision to ask about yet."
+
+
+def _decided(session: Session) -> Finished:
+    """The session's Finished turn holding a Decision; 409 before the decision."""
+    turn = session.turn
+    if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
+        raise ManzoorError(409, _NOT_DECIDED)
+    return turn
+
+
+def _require(session: Session, purpose: Purpose) -> None:
+    if purpose == "whatif":
+        _decided(session)
+    else:
+        _require_question(session)
+
+
+def _reply(
+    session: Session,
+    text: str,
+    pack: tuple[Journey, Messages],
+    llm: LLMProvider,
+    via: str,
+    purpose: Purpose,
+) -> dict[str, Any]:
+    """A typed or transcribed text, read for its purpose. Call holding the session's lock."""
+    if purpose == "whatif":
+        return whatif_view(_read_whatif(session, text, pack, llm, via), pack[1], session.lang)
+    return _answer_view(session, _read_answer(session, text, pack, llm, via), pack[1])
+
+
+def _read_whatif(
+    session: Session, text: str, pack: tuple[Journey, Messages], llm: LLMProvider, via: str
+) -> WhatIf | WhatIfReask | WhatIfUnavailable:
+    """One what-if question. Changes nothing in the session. Logs the way in and the outcome
+    (a reason code for a re-ask): never the question."""
+    result = read_whatif(text, _decided(session), *pack, llm)
+    _log_whatif(result, via)
+    return result
+
+
+def _log_whatif(result: WhatIf | WhatIfReask | WhatIfUnavailable, via: str) -> None:
+    if isinstance(result, WhatIfUnavailable):
+        log.warning("LLM provider failed while reading a what-if: %s", result.error)
+    reason = f", re-ask: {result.reason}" if isinstance(result, WhatIfReask) else ""
+    log.info("what-if read (%s): %s%s", via, _kind(result), reason)
 
 
 def _read_answer(
@@ -819,7 +1059,8 @@ def spoken_text(turn: object, what: str, messages: Messages, lang: str) -> str:
         question = getattr(messages.questions[turn.fact].text, lang)
         if turn.reask is None:
             return question
-        return f"{getattr(messages.system['reask'], lang)}\n{question}"
+        key = OUTCOME_QUESTION if turn.rejected == OUTCOME_QUESTION else "reask"
+        return f"{getattr(messages.system[key], lang)}\n{question}"
     if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
         raise ManzoorError(409, "There is no result to read out yet.")
     names = [
@@ -863,9 +1104,10 @@ def _turn_view(turn: object, messages: Messages, lang: str) -> dict[str, Any]:
             "fact": turn.fact,
             "question": turn.question,
             "reask": turn.reask,
+            "outcome": turn.rejected == OUTCOME_QUESTION,  # reask is the outcome reply
         }
     if isinstance(turn, Escalation):
-        return {"type": "escalation", "text": turn.text}
+        return {"type": "escalation", "text": turn.text, "handoff": handoff_texts(messages, lang)}
     if isinstance(turn, ServiceUnavailable):
         return {"type": "service_unavailable", "text": turn.text}
     if isinstance(turn, DetailAsked):
@@ -925,15 +1167,24 @@ def decision_view(finished: Finished, messages: Messages, lang: str) -> dict[str
     if can_check:
         documents = {key: getattr(tips[key], lang) for key in ("upload", "final_say")}
     check = None  # the pre-flight section: only for a Decision, never for a Conflict
+    box = None  # the what-if box: the same
     if not conflict:
         check = {key: getattr(messages.preflight[key], lang) for key in ("title", "button")}
+        box = whatif_box(finished, messages, lang)
     return {
         "type": "decision",
         "kind": finished.result.kind,
         **groups,
         "documents": documents,
         "preflight": check,
+        "whatif": box,
+        "handoff": handoff_texts(messages, lang),  # the CA file: always under the decision
     }
+
+
+def handoff_texts(messages: Messages, lang: str) -> dict[str, str]:
+    """The CA file's buttons and the line under them, in lang."""
+    return {key: getattr(text, lang) for key, text in messages.handoff.items()}
 
 
 def _notice_view(

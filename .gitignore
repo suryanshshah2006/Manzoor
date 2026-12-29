@@ -24,6 +24,7 @@ recordings/
 uploads/
 eval/audio/
 eval/speech/audio/
+tests/fixtures/documents/phone/
 
 # Editors / OS
 .DS_Store

@@ -140,6 +140,7 @@ def documents_section() -> dict[str, Any]:
         DOC_TYPES,
         DOCUMENT_DETAILS,
         DOCUMENT_FINDINGS,
+        DOCUMENT_TIPS,
         DOCUMENT_VERDICTS,
         LANGS,
     )
@@ -155,4 +156,5 @@ def documents_section() -> dict[str, Any]:
             key: text(" ".join([key, *(f"{{{n}}}" for n in sorted(names))]))
             for key, names in DOCUMENT_FINDINGS.items()
         },
+        "tips": {key: text(key) for key in DOCUMENT_TIPS},
     }

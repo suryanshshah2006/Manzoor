@@ -748,6 +748,10 @@ documents:
       hi: "Yeh photo thodi dhundhli lag rahi hai. Officer ko saaf padhne mein dikkat ho sakti hai; ho sake to dobara saaf photo lein."
       hi_deva: "यह फ़ोटो थोड़ी धुंधली लग रही है। अधिकारी को साफ़ पढ़ने में दिक्कत हो सकती है; हो सके तो दोबारा साफ़ फ़ोटो लें।"
       en: "This photo looks a little blurred. The officer may find it hard to read; if you can, take a clearer photo."
+    doc_small:
+      hi: "Photo mein document chhota dikh raha hai. Officer ko padhne mein dikkat ho sakti hai; phone paas le jaakar document se poori photo bhar dein."
+      hi_deva: "फ़ोटो में दस्तावेज़ छोटा दिख रहा है। अधिकारी को पढ़ने में दिक्कत हो सकती है; फ़ोन पास ले जाकर दस्तावेज़ से पूरी फ़ोटो भर दें।"
+      en: "The document looks small in the photo. The officer may find it hard to read; move the phone closer so the document fills the photo."
     wrong_type:
       hi: "Yeh is item ke documents mein se nahi lagta ({accepted}). Agar aapko lagta hai ki yeh inke jaisa koi document hai, to ise kisi CA ko dikhayein."
       hi_deva: "यह इस चीज़ के दस्तावेज़ों में से नहीं लगता ({accepted})। अगर आपको लगता है कि यह इनके जैसा कोई दस्तावेज़ है, तो इसे किसी CA को दिखाएँ।"
@@ -784,3 +788,8 @@ documents:
       hi: "Yeh document theek se padha nahi ja saka."
       hi_deva: "यह दस्तावेज़ ठीक से पढ़ा नहीं जा सका।"
       en: "We could not read this document reliably."
+  tips:
+    upload:
+      hi: "Document ko seedha rakh kar, poori photo mein bhar kar, achchhi roshni mein photo lein."
+      hi_deva: "दस्तावेज़ को सीधा रख कर, पूरी फ़ोटो में भर कर, अच्छी रोशनी में फ़ोटो लें।"
+      en: "Keep the document flat, fill the photo with it, and take it in good light."

@@ -182,15 +182,16 @@ class Reply:
 @dataclass(frozen=True)
 class DocumentTexts:
     """The document check's texts: the questions for the plain-text details (names), a label
-    per document type, a headline per verdict and the text of each finding."""
+    per document type, a headline per verdict, the text of each finding and the upload tips."""
 
     details: Mapping[str, Text]  # exactly DOCUMENT_DETAILS
     types: Mapping[str, Text]  # exactly DOC_TYPES
     verdicts: Mapping[str, Text]  # exactly DOCUMENT_VERDICTS
     findings: Mapping[str, Text]  # exactly DOCUMENT_FINDINGS, with their {names}
+    tips: Mapping[str, Text]  # exactly DOCUMENT_TIPS: for the UI, around an upload
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
-        for group in ("details", "types", "verdicts", "findings"):
+        for group in ("details", "types", "verdicts", "findings", "tips"):
             for key, text in getattr(self, group).items():
                 yield f"documents.{group}.{key}", text
 
@@ -256,7 +257,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         documents=DocumentTexts(
             *(
                 MappingProxyType({k: _text(v) for k, v in doc["documents"][group].items()})
-                for group in ("details", "types", "verdicts", "findings")
+                for group in ("details", "types", "verdicts", "findings", "tips")
             )
         ),
     )

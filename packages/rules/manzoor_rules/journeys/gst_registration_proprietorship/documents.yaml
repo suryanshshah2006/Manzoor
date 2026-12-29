@@ -16,10 +16,18 @@
 # shorter side first). Measured: sharp samples 2905-3201, tax_receipt_blurred 2.4.
 #   shorter side < min_side_px or sharpness < blurred_below -> not_legible (FIX, no LLM call)
 #   sharpness < unclear_below                              -> maybe_unclear (CHECK)
+# Page fraction: the bounding box of the largest bright area, as a share of the image. Line
+# height: the median height in px of the text rows inside it (at the 1000 px scale).
+# Measured: synthetic samples page 0.82-0.92, lines 18-33 px; phone photos of a screen:
+# 1.jpeg (close) 0.240 / 10 px, 2.jpeg (far) 0.069 / 6 px, 4.jpeg 0.089 / 6 px, 3.jpeg (at an
+# angle) 0.132 / 126.5 px (tilted lines run together). Set between 1.jpeg and 2.jpeg.
+#   page fraction < min_page_fraction or lines < min_line_height_px -> doc_small (CHECK)
 image_quality:
   min_side_px: 600
   blurred_below: 50
   unclear_below: 1000
+  min_page_fraction: 0.13
+  min_line_height_px: 8
 
 requirements:
   ownership_proof_consenter:

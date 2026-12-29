@@ -69,7 +69,13 @@ def entry(**overrides):
     return {**base, **overrides}
 
 
-QUALITY = {"min_side_px": 600, "blurred_below": 50, "unclear_below": 1000}
+QUALITY = {
+    "min_side_px": 600,
+    "blurred_below": 50,
+    "unclear_below": 1000,
+    "min_page_fraction": 0.13,
+    "min_line_height_px": 8,
+}
 
 
 def load(tmp_path: Path, requirements, quality=None):
@@ -116,7 +122,7 @@ def test_a_pack_without_the_file_is_refused(tmp_path: Path) -> None:
 
 
 def test_the_ppob_image_quality_thresholds() -> None:
-    assert load_image_quality(PPOB_DIR) == ImageQuality(600, 50, 1000)
+    assert load_image_quality(PPOB_DIR) == ImageQuality(600, 50, 1000, 0.13, 8)
 
 
 def write(tmp_path: Path, quality) -> Path:
@@ -126,7 +132,7 @@ def write(tmp_path: Path, quality) -> Path:
 
 def test_image_quality_loads(tmp_path: Path) -> None:
     quality = load_image_quality(write(tmp_path, {**QUALITY, "blurred_below": 12.5}))
-    assert quality == ImageQuality(600, 12.5, 1000)
+    assert quality == ImageQuality(600, 12.5, 1000, 0.13, 8)
 
 
 @pytest.mark.parametrize(
@@ -139,6 +145,9 @@ def test_image_quality_loads(tmp_path: Path) -> None:
         ({**QUALITY, "unclear_below": 0}, "less than or equal to the minimum of 0"),
         ({**QUALITY, "sharpen": True}, "Additional properties are not allowed"),
         ({"min_side_px": 600, "blurred_below": 50}, "'unclear_below' is a required"),
+        ({**QUALITY, "min_page_fraction": 1.5}, "greater than the maximum of 1"),
+        ({**QUALITY, "min_page_fraction": 0}, "less than or equal to the minimum of 0"),
+        ({**QUALITY, "min_line_height_px": -1}, "less than or equal to the minimum of 0"),
     ],
 )
 def test_bad_image_quality_is_refused(tmp_path: Path, quality, expected: str) -> None:

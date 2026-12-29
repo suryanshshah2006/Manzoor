@@ -51,11 +51,15 @@ class DocumentRule:
 class ImageQuality:
     """Thresholds for the deterministic image check (PNG / JPEG), run before any reading.
     An image whose shorter side is under min_side_px, or whose sharpness is under
-    blurred_below, is not legible (FIX); under unclear_below it may be unclear (CHECK)."""
+    blurred_below, is not legible (FIX); under unclear_below it may be unclear (CHECK). A page
+    covering under min_page_fraction of the image, or text lines under min_line_height_px
+    tall, look small in the photo (CHECK)."""
 
     min_side_px: int
     blurred_below: float
     unclear_below: float
+    min_page_fraction: float
+    min_line_height_px: float
 
 
 def load_image_quality(path: str | Path) -> ImageQuality:
@@ -70,7 +74,13 @@ def load_image_quality(path: str | Path) -> ImageQuality:
         raise JourneyLoadError(
             [f"{DOCUMENTS_FILE}: image_quality.blurred_below must be under unclear_below"]
         )
-    return ImageQuality(raw["min_side_px"], raw["blurred_below"], raw["unclear_below"])
+    return ImageQuality(
+        raw["min_side_px"],
+        raw["blurred_below"],
+        raw["unclear_below"],
+        raw["min_page_fraction"],
+        raw["min_line_height_px"],
+    )
 
 
 def load_document_rules(path: str | Path, journey: Journey) -> Mapping[str, DocumentRule]:

@@ -29,18 +29,37 @@ NAMES = DocumentNames(applicant_name="Ramesh Kumar", owner_name="Mohan Lal")
 QUALITY = load_image_quality(PACK)
 
 
-def page(fmt="PNG", size=(800, 1000), blur=0.0) -> bytes:
+def page(fmt="PNG", size=(800, 1000), blur=0.0, font_px=28) -> bytes:
     """A synthetic page of printed lines, optionally blurred, encoded as fmt."""
+    return encode(drawn_page(size, font_px, blur), fmt)
+
+
+def drawn_page(size, font_px=28, blur=0.0) -> Image.Image:
     image = Image.new("RGB", size, "white")
     draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=28)
-    for y in range(40, size[1] - 40, 48):
+    font = ImageFont.load_default(size=font_px)
+    for y in range(40, size[1] - 40, round(font_px * 1.7)):
         draw.text((40, y), "SAMPLE text line 0123456789", fill="black", font=font)
     if blur:
         image = image.filter(ImageFilter.GaussianBlur(blur))
+    return image
+
+
+def encode(image: Image.Image, fmt="PNG") -> bytes:
     out = io.BytesIO()
     image.save(out, fmt)
     return out.getvalue()
+
+
+def small_in_frame(fraction: float, size=(1200, 1600)) -> bytes:
+    """A sharp page (text scaled with it) pasted in the middle of a dark frame, covering about
+    fraction of it: a photo taken from too far away."""
+    frame = Image.new("RGB", size, (35, 35, 40))
+    side = fraction**0.5
+    width, height = round(size[0] * side), round(size[1] * side)
+    sheet = drawn_page((800, 1000), font_px=28).resize((width, height), Image.Resampling.LANCZOS)
+    frame.paste(sheet, ((size[0] - width) // 2, (size[1] - height) // 2))
+    return encode(frame, "JPEG")
 
 
 def blank_page() -> bytes:
@@ -554,8 +573,87 @@ def test_a_pdf_is_not_measured(pack) -> None:
 
 
 def test_a_large_photo_is_measured_at_the_calibrated_scale() -> None:
-    measure = docs.measure_image(page(size=(3000, 4000)), "image/png")
+    measure = docs.measure_image(page(size=(3000, 4000), font_px=84), "image/png")
     assert measure.shorter_side == 3000 and measure.sharpness >= QUALITY.unclear_below
+    assert measure.page_fraction > 0.9 and 15 <= measure.line_height <= 35  # at 1000 px
+
+
+# ---- the page small in the photo ---------------------------------------------------------------
+
+
+def test_a_full_page_is_not_small() -> None:
+    measure = docs.measure_image(PNG, "image/png")
+    assert measure.page_fraction > 0.9 and measure.line_height >= QUALITY.min_line_height_px
+    assert docs.image_findings(measure, QUALITY) == []
+
+
+def test_a_page_small_on_a_dark_background_is_check_not_fix(pack) -> None:
+    data = small_in_frame(0.05)
+    measure = docs.measure_image(data, "image/jpeg")
+    assert measure.page_fraction < QUALITY.min_page_fraction
+    assert measure.sharpness >= QUALITY.unclear_below  # sharp: only the size is the problem
+    result, llm = check(pack, reading(), data=data, mime="image/jpeg")
+    assert (result.verdict, codes(result), len(llm.requests)) == ("CHECK", ["doc_small"], 1)
+    assert result.findings[0].text == (
+        "The document looks small in the photo. The officer may find it hard to read; move the"
+        " phone closer so the document fills the photo."
+    )
+
+
+def test_a_page_filling_most_of_a_dark_frame_is_not_small() -> None:
+    measure = docs.measure_image(small_in_frame(0.6), "image/jpeg")
+    assert measure.page_fraction >= QUALITY.min_page_fraction
+    assert measure.line_height >= QUALITY.min_line_height_px
+    assert docs.image_findings(measure, QUALITY) == []
+
+
+def test_tiny_text_on_a_full_page_is_small(pack) -> None:
+    data = page(font_px=9)
+    measure = docs.measure_image(data, "image/png")
+    assert measure.page_fraction > 0.9 and measure.line_height < QUALITY.min_line_height_px
+    result, _ = check(pack, reading(), data=data)
+    assert (result.verdict, codes(result)) == ("CHECK", ["doc_small"])
+
+
+def test_the_small_text_in_hinglish_and_hindi(pack) -> None:
+    data = small_in_frame(0.05)
+    hi, _ = check(pack, reading(), data=data, mime="image/jpeg", lang="hi")
+    assert hi.findings[0].text == (
+        "Photo mein document chhota dikh raha hai. Officer ko padhne mein dikkat ho sakti hai;"
+        " phone paas le jaakar document se poori photo bhar dein."
+    )
+    deva, _ = check(pack, reading(), data=data, mime="image/jpeg", lang="hi_deva")
+    assert deva.findings[0].text == (
+        "फ़ोटो में दस्तावेज़ छोटा दिख रहा है। अधिकारी को पढ़ने में दिक्कत हो सकती है; फ़ोन पास ले"
+        " जाकर दस्तावेज़ से पूरी फ़ोटो भर दें।"
+    )
+
+
+def test_small_and_soft_gives_both_checks_and_other_findings_stay(pack) -> None:
+    quality = docs.image_findings(docs.ImageMeasure(1200, 500.0, 0.05, 6.0), QUALITY)
+    assert quality == ["maybe_unclear", "doc_small"]
+    small = small_in_frame(0.05)
+    result, _ = check(pack, reading(names_shown=["Suresh Gupta"]), data=small, mime="image/jpeg")
+    assert (result.verdict, codes(result)) == ("FIX", ["doc_small", "name_missing"])
+    result, _ = check(pack, reading(legible=False), data=small, mime="image/jpeg")
+    assert codes(result) == ["not_legible"]  # the reader's not_legible says it all
+
+
+def test_no_page_and_no_lines() -> None:
+    black = Image.new("L", (800, 1000), 0)
+    assert docs.page_and_lines(black) == (0.0, None)
+    white = Image.new("L", (800, 1000), 255)
+    assert docs.page_and_lines(white) == (1.0, None)  # all page, no text
+    assert docs.otsu([0] * 255 + [100]) == 0  # one level: nothing to split
+
+
+def test_the_upload_tip(pack) -> None:
+    tip = pack[1].documents.tips["upload"]
+    assert tip.en == "Keep the document flat, fill the photo with it, and take it in good light."
+    assert tip.hi == (
+        "Document ko seedha rakh kar, poori photo mein bhar kar, achchhi roshni mein photo lein."
+    )
+    assert tip.hi_deva == "दस्तावेज़ को सीधा रख कर, पूरी फ़ोटो में भर कर, अच्छी रोशनी में फ़ोटो लें।"
 
 
 def test_a_blank_page_has_no_sharpness() -> None:
@@ -563,18 +661,28 @@ def test_a_blank_page_has_no_sharpness() -> None:
 
 
 @pytest.mark.parametrize(
-    ("side", "sharpness", "found"),
+    ("measure", "found"),
     [
-        (600, 1000.0, []),  # the thresholds themselves pass
-        (600, 999.9, ["maybe_unclear"]),
-        (600, 50.0, ["maybe_unclear"]),
-        (600, 49.9, ["not_legible"]),
-        (599, 5000.0, ["not_legible"]),
+        ((600, 1000.0, 0.13, 8.0), []),  # the thresholds themselves pass
+        ((600, 999.9, 0.13, 8.0), ["maybe_unclear"]),
+        ((600, 50.0, 0.13, 8.0), ["maybe_unclear"]),
+        ((600, 49.9, 0.13, 8.0), ["not_legible"]),
+        ((599, 5000.0, 1.0, 20.0), ["not_legible"]),
+        ((600, 5000.0, 0.129, 20.0), ["doc_small"]),
+        ((600, 5000.0, 1.0, 7.9), ["doc_small"]),
+        ((600, 5000.0, 1.0, None), ["doc_small"]),  # no text lines found
+        ((600, 10.0, 0.01, None), ["not_legible"]),  # not_legible alone
     ],
 )
-def test_image_findings_at_the_thresholds(side, sharpness, found) -> None:
-    quality = ImageQuality(min_side_px=600, blurred_below=50.0, unclear_below=1000.0)
-    assert docs.image_findings(docs.ImageMeasure(side, sharpness), quality) == found
+def test_image_findings_at_the_thresholds(measure, found) -> None:
+    quality = ImageQuality(
+        min_side_px=600,
+        blurred_below=50.0,
+        unclear_below=1000.0,
+        min_page_fraction=0.13,
+        min_line_height_px=8.0,
+    )
+    assert docs.image_findings(docs.ImageMeasure(*measure), quality) == found
 
 
 # ---- privacy -----------------------------------------------------------------------------------

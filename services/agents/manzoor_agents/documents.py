@@ -13,6 +13,7 @@ borderline -> CHECK. The LLM's legible=false still gives FIX; its legible=true p
 
 - not legible (measured, or legible=false)     -> FIX
 - borderline sharpness                         -> CHECK
+- the page small in the photo (small share of the image, or small text lines) -> CHECK
 - a type this requirement does not take        -> FIX
 - a required name (owner, applicant) not shown -> FIX (no name read at all: ASK_CA); shown
   but spelled slightly differently (same consonant skeleton: Lal / Laal) -> CHECK
@@ -36,7 +37,7 @@ import logging
 import re
 import statistics
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -63,6 +64,16 @@ MAX_PIXELS = 40_000_000
 MEASURE_SIDE = 1000
 TILE = 64
 CONTENT_STDDEV = 8.0
+# The page and its text (page_and_lines): the page is looked for on a copy PAGE_GRID px on its
+# shorter side; its box is cut in by PAGE_INSET on each side (the box's edges catch the
+# background). A row of the page is a text row if its dark share is more than ROW_DARK above
+# the lightest row within BASELINE_ROWS px of it (so uneven light does not join the lines);
+# runs of text rows shorter than MIN_RUN px are specks, not lines.
+PAGE_GRID = 200
+PAGE_INSET = 0.05
+ROW_DARK = 0.03
+BASELINE_ROWS = 40
+MIN_RUN = 2
 # Pillow logs each PNG chunk (name, size) at DEBUG: about the upload, so kept off.
 logging.getLogger("PIL").setLevel(logging.INFO)
 MAX_NAMES = 20
@@ -72,6 +83,7 @@ OK, FIX, CHECK, ASK_CA = "OK", "FIX", "CHECK", "ASK_CA"
 FINDING_VERDICTS: Mapping[str, str] = {
     "not_legible": FIX,
     "maybe_unclear": CHECK,
+    "doc_small": CHECK,
     "wrong_type": FIX,
     "name_missing": FIX,
     "name_spelling": CHECK,
@@ -221,6 +233,8 @@ def check_file(data: bytes, mime_type: str) -> None:
 class ImageMeasure:
     shorter_side: int  # in pixels, as uploaded
     sharpness: float  # see sharpness()
+    page_fraction: float  # see page_and_lines(): 0.0 if no page was found
+    line_height: float | None  # median text line height in px; None: no lines found
 
 
 def _decode(data: bytes, mime_type: str) -> Image.Image:
@@ -251,10 +265,106 @@ def sharpness(grey: Image.Image) -> float:
     return statistics.median(values) if values else 0.0
 
 
+def otsu(histogram: Sequence[int]) -> int:
+    """Otsu's threshold of a 256-bin histogram: the level that best splits it into dark
+    (<= level) and bright (> level). 0 for an image of one level."""
+    total = sum(histogram)
+    weighted = sum(level * count for level, count in enumerate(histogram))
+    best, best_level, dark, dark_sum = 0.0, 0, 0, 0
+    for level, count in enumerate(histogram[:-1]):
+        dark += count
+        dark_sum += level * count
+        bright = total - dark
+        if dark and bright:
+            gap = dark_sum / dark - (weighted - dark_sum) / bright
+            between = dark * bright * gap * gap
+            if between > best:
+                best, best_level = between, level
+    return best_level
+
+
+def _largest_bright_box(grey: Image.Image) -> tuple[int, int, int, int] | None:
+    """The bounding box (left, top, right, bottom) of the largest 4-connected area brighter
+    than the image's Otsu level, or None if nothing is brighter."""
+    width, height = grey.size
+    level = otsu(grey.histogram())
+    bright = bytearray(v > level for v in grey.get_flattened_data())
+    best, box = 0, None
+    for start in range(width * height):
+        if not bright[start]:
+            continue
+        bright[start] = 0
+        stack, size = [start], 0
+        left, top, right, bottom = width, height, -1, -1
+        while stack:
+            at = stack.pop()
+            size += 1
+            y, x = divmod(at, width)
+            left, right, top, bottom = min(left, x), max(right, x), min(top, y), max(bottom, y)
+            for near, inside in (
+                (at - 1, x > 0),
+                (at + 1, x < width - 1),
+                (at - width, y > 0),
+                (at + width, y < height - 1),
+            ):
+                if inside and bright[near]:
+                    bright[near] = 0
+                    stack.append(near)
+        if size > best:
+            best, box = size, (left, top, right + 1, bottom + 1)
+    return box
+
+
+def _line_height(page: Image.Image) -> float | None:
+    """The median height in px of the text rows of the page (horizontal projection profile
+    of the pixels at or below its Otsu level, less a local baseline), or None if it has no
+    text rows."""
+    level = otsu(page.histogram())
+    dark = page.point(lambda v: 255 if v <= level else 0)
+    profile = list(dark.resize((1, page.height), Image.Resampling.BOX).get_flattened_data())
+    runs, run = [], 0
+    for row, value in enumerate([*profile, None]):  # a closing row ends the last run
+        near = profile[max(0, row - BASELINE_ROWS) : row + BASELINE_ROWS + 1]
+        if value is not None and value - min(near) > 255 * ROW_DARK:
+            run += 1
+            continue
+        if run >= MIN_RUN:
+            runs.append(run)
+        run = 0
+    return float(statistics.median(runs)) if runs else None
+
+
+def page_and_lines(grey: Image.Image) -> tuple[float, float | None]:
+    """(page fraction, line height). The page: the largest bright connected area, found on a
+    PAGE_GRID copy; its fraction is its bounding box's share of the image (0.0 if nothing is
+    bright). The line height is measured inside that box on grey itself."""
+    scale = PAGE_GRID / min(grey.size)
+    grid = grey.resize(
+        (max(1, round(grey.width * scale)), max(1, round(grey.height * scale))),
+        Image.Resampling.BOX,
+    )
+    box = _largest_bright_box(grid)
+    if box is None:
+        return 0.0, None
+    left, top, right, bottom = box
+    fraction = (right - left) * (bottom - top) / (grid.width * grid.height)
+    x, y = grey.width / grid.width, grey.height / grid.height
+    dx, dy = (right - left) * PAGE_INSET, (bottom - top) * PAGE_INSET
+    page = grey.crop(
+        (
+            round((left + dx) * x),
+            round((top + dy) * y),
+            round((right - dx) * x),
+            round((bottom - dy) * y),
+        )
+    )
+    return fraction, _line_height(page)
+
+
 def measure_image(data: bytes, mime_type: str) -> ImageMeasure | None:
-    """The shorter side and sharpness of a PNG or JPEG (None for a PDF: not measured). The
-    image is scaled down to a MEASURE_SIDE shorter side first. Raises DocumentRefused for an
-    image that cannot be decoded."""
+    """The shorter side, sharpness, page fraction and text line height of a PNG or JPEG
+    (None for a PDF: not measured). The image is scaled down to a MEASURE_SIDE shorter side
+    first. Raises DocumentRefused for an image that cannot be decoded."""
     if mime_type not in IMAGE_FORMATS:
         return None
     grey = _decode(data, mime_type)
@@ -264,16 +374,21 @@ def measure_image(data: bytes, mime_type: str) -> ImageMeasure | None:
         grey = grey.resize(
             (round(grey.width * scale), round(grey.height * scale)), Image.Resampling.LANCZOS
         )
-    return ImageMeasure(shorter, sharpness(grey))
+    return ImageMeasure(shorter, sharpness(grey), *page_and_lines(grey))
 
 
 def image_findings(measure: ImageMeasure | None, quality: ImageQuality) -> list[str]:
-    """not_legible, maybe_unclear, or nothing (also for a PDF)."""
+    """["not_legible"] alone, or any of maybe_unclear and doc_small (doc_small: never FIX),
+    or nothing (also for a PDF)."""
     if measure is None:
         return []
     if measure.shorter_side < quality.min_side_px or measure.sharpness < quality.blurred_below:
         return ["not_legible"]
-    return ["maybe_unclear"] if measure.sharpness < quality.unclear_below else []
+    found = ["maybe_unclear"] if measure.sharpness < quality.unclear_below else []
+    small_lines = measure.line_height is None or measure.line_height < quality.min_line_height_px
+    if measure.page_fraction < quality.min_page_fraction or small_lines:
+        found.append("doc_small")
+    return found
 
 
 def previous_fy_start(today: date) -> date:
@@ -440,8 +555,8 @@ def read_document(
         found = findings_for(reading, requirement, names, today or date.today())
         doc_type = None if reading is None else reading.doc_type
         del answer, reading  # what was read from the document is not kept
-        if measured and found != [("not_legible", {})]:
-            found = [("maybe_unclear", {}), *found]
+        if found != [("not_legible", {})]:  # the reader's not_legible says it all
+            found = [*((code, {}) for code in measured), *found]
     texts = messages.documents
     accepted = ", ".join(getattr(texts.types[kind], lang) for kind in requirement.accepts)
     findings = tuple(

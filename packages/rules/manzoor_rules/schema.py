@@ -148,11 +148,19 @@ DOCUMENTS_SCHEMA: dict[str, Any] = {
         "image_quality": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["min_side_px", "blurred_below", "unclear_below"],
+            "required": [
+                "min_side_px",
+                "blurred_below",
+                "unclear_below",
+                "min_page_fraction",
+                "min_line_height_px",
+            ],
             "properties": {
                 "min_side_px": {"type": "integer", "minimum": 1},
                 "blurred_below": {"type": "number", "exclusiveMinimum": 0},
                 "unclear_below": {"type": "number", "exclusiveMinimum": 0},
+                "min_page_fraction": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+                "min_line_height_px": {"type": "number", "exclusiveMinimum": 0},
             },
         },
         "requirements": {
@@ -287,9 +295,12 @@ REPLY_OPEN_ITEMS: dict[str, OpenItemSpec] = {
 # Document check: one headline per verdict, and the findings with their {names}. Only given
 # details ({name}) and type labels ({accepted}) go in: never anything read from a document.
 DOCUMENT_VERDICTS = ("OK", "FIX", "CHECK", "ASK_CA")
+# Tips the UI may show around an upload (no {names}).
+DOCUMENT_TIPS = ("upload",)
 DOCUMENT_FINDINGS: dict[str, frozenset[str]] = {
     "not_legible": frozenset(),
     "maybe_unclear": frozenset(),
+    "doc_small": frozenset(),
     "wrong_type": frozenset({"accepted"}),
     "name_missing": frozenset({"name"}),
     "name_spelling": frozenset(),
@@ -340,12 +351,13 @@ MESSAGES_SCHEMA: dict[str, Any] = {
         "documents": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["details", "types", "verdicts", "findings"],
+            "required": ["details", "types", "verdicts", "findings", "tips"],
             "properties": {
                 "details": _text_entries(dict.fromkeys(DOCUMENT_DETAILS)),
                 "types": _text_entries(dict.fromkeys(DOC_TYPES)),
                 "verdicts": _text_entries(dict.fromkeys(DOCUMENT_VERDICTS)),
                 "findings": _text_entries(DOCUMENT_FINDINGS),
+                "tips": _text_entries(dict.fromkeys(DOCUMENT_TIPS)),
             },
         },
         "speech": {

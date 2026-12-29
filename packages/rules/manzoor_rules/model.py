@@ -72,6 +72,7 @@ class Rule:
     explanation_key: str
     source: Source
     reason: str | None = None  # optional, e.g. "not_stated_in_source" for UNRESOLVED
+    preflight_priority: int | None = None  # our pre-flight display order, not a CBIC statement
 
 
 @dataclass(frozen=True)
@@ -84,3 +85,12 @@ class Journey:
     def requirement_ids(self) -> tuple[str, ...]:
         """Requirement ids in order of first appearance in rules.yaml."""
         return tuple(dict.fromkeys(rule.requirement_id for rule in self.rules))
+
+    @property
+    def preflight_priorities(self) -> dict[str, int]:
+        """Rule id -> preflight_priority, for the rules that carry one."""
+        return {
+            rule.id: rule.preflight_priority
+            for rule in self.rules
+            if rule.preflight_priority is not None
+        }

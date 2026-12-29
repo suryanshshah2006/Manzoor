@@ -56,6 +56,15 @@ rules:
     assert journey.rules[0].source.retrieved_on == "2026-12-27"
 
 
+def test_preflight_priority_is_optional_and_read_when_given(tmp_path: Path) -> None:
+    marked = {**rule("r1", "req1", eq("a", True)), "preflight_priority": 3}
+    plain = rule("r2", "req2", eq("a", True))
+    journey = load_journey(write_journey(tmp_path, rules=[marked, plain]))
+    assert [r.preflight_priority for r in journey.rules] == [3, None]
+    assert journey.preflight_priorities == {"r1": 3}
+    assert load_journey(TOY_DIR).preflight_priorities == {}
+
+
 def _no_source() -> dict:
     r = rule("r1", "req1", eq("a", True))
     del r["source"]
@@ -234,6 +243,19 @@ REFUSALS = [
         [{**fact("a"), "blocking_weight": True}],
         [R_OK],
         "True is not of type 'integer'",
+    ),
+    ("preflight_priority zero", None, [{**R_OK, "preflight_priority": 0}], "less than the minimum"),
+    (
+        "preflight_priority text",
+        None,
+        [{**R_OK, "preflight_priority": "1"}],
+        "not of type 'integer'",
+    ),
+    (
+        "preflight_priority bool",
+        None,
+        [{**R_OK, "preflight_priority": True}],
+        "not of type 'integer'",
     ),
 ]
 

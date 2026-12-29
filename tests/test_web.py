@@ -1,6 +1,8 @@
 """Local web demo API and page: TestClient + FakeProvider. No network, never the real .env."""
 
+import json
 import logging
+import re
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -2274,3 +2276,222 @@ def test_the_page_shrinks_photos_before_sending() -> None:
     assert 'canvas.toBlob(resolve, "image/jpeg", PHOTO_QUALITY)' in script_text
     assert "await api(path, await shrinkPhoto(file));" in script_text
     assert 'if (!PHOTO_TYPES.split(",").includes(file.type)) return file;' in script_text  # PDF
+
+
+# ---- pre-flight: "Officer ki nazar se" -------------------------------------------------------
+
+UNREGISTERED = {**RENTED_FACTS, "utility_in_applicant_name": False}
+
+
+def preflight_of(client, session):
+    return client.post(f"/api/session/{session}/preflight")
+
+
+def ramesh_rented(client, llm, lang="hi"):
+    """Rented, unregistered agreement: agreement checked OK, receipt five years old, no ID."""
+    session = start(client, lang)
+    decide_with(client, llm, session, UNREGISTERED)
+    client.post(f"/api/session/{session}/answer", json={"text": APPLICANT})
+    client.post(f"/api/session/{session}/answer", json={"text": OWNER})
+    script(llm, reading(doc_type="rent_agreement", names_shown=[OWNER, APPLICANT]))
+    assert upload(client, session, item="rent_or_lease_agreement").json()["verdict"] == "OK"
+    script(llm, reading(date_shown="2021-12-15"))
+    assert upload(client, session, item="ownership_proof_lessor").json()["verdict"] == "CHECK"
+    return session
+
+
+def test_preflight_of_ramesh_rented_path(client, llm, store) -> None:
+    _, messages = web.get_pack()
+    session = ramesh_rented(client, llm)
+    asked = len(llm.requests)
+    data = preflight_of(client, session).json()
+    assert len(llm.requests) == asked  # no LLM call
+    texts = messages.preflight
+    assert data["type"] == "preflight"
+    assert data["final_say"] == texts["final_say"].hi
+    assert data["summary"] == (
+        "Jin baaton par officer pooch sakte hain: 2.\nJin par kisi CA se baat karein: 1."
+    )
+    assert [(g["kind"], g["heading"], g["chip"]) for g in data["groups"]] == [
+        (k, texts[f"heading_{k.lower()}"].hi, texts[f"chip_{k.lower()}"].hi)
+        for k in ("WILL_LIKELY_BE_ASKED", "MAY_BE_ASKED", "ASK_CA")
+    ]
+    will, may, ca = (group["items"] for group in data["groups"])
+    assert will == [
+        {
+            "item": "identity_proof_lessor",
+            "name": messages.notice.documents["identity_proof_lessor"].hi,
+            "text": texts["missing"].hi,
+            "finding_codes": [],
+            "findings": [],
+            "cites": ["CBIC Instruction 03/2025, para 6A(iib)"],
+            "reply": None,
+        }
+    ]
+    (old,) = may
+    assert (old["item"], old["text"], old["finding_codes"]) == (
+        "ownership_proof_lessor",
+        texts["check"].hi,
+        ["old_date"],
+    )
+    assert old["findings"] == [messages.documents.findings["old_date"].hi]
+    assert old["cites"] == ["CBIC Instruction 03/2025, para 6A(iia)"]
+    assert [i["item"] for i in ca] == ["original_physical_copies"] and ca[0]["cites"]
+    assert OWNER not in str(data) and APPLICANT not in str(data)  # no names
+    assert "%" not in str(data) and "score" not in str(data).lower()
+
+
+def test_preflight_runs_before_uploads_and_a_rerun_replaces_the_result(client, llm) -> None:
+    session = start(client, "en")
+    decide_with(client, llm, session, UNREGISTERED)  # names not even given yet
+    before = preflight_of(client, session).json()
+    missing = [i["item"] for i in before["groups"][0]["items"]]
+    assert before["groups"][0]["kind"] == "WILL_LIKELY_BE_ASKED"
+    assert missing == LESSOR_ITEMS  # nothing uploaded yet: all three
+    assert preflight_of(client, session).json() == before  # the same file: the same result
+    client.post(f"/api/session/{session}/answer", json={"text": APPLICANT})
+    client.post(f"/api/session/{session}/answer", json={"text": OWNER})
+    script(llm, reading(doc_type="identity_document", names_shown=[OWNER], date_shown=None))
+    upload(client, session, item="identity_proof_lessor")
+    after = preflight_of(client, session).json()
+    assert [i["item"] for i in after["groups"][0]["items"]] == LESSOR_ITEMS[:2]
+
+
+def test_preflight_on_the_spouse_path_has_ready_reply_paragraphs(client, llm) -> None:
+    _, messages = web.get_pack()
+    session = named(client, llm, "en")
+    data = preflight_of(client, session).json()
+    (group,) = [g for g in data["groups"] if g["kind"] == "SHOULD_NOT_BE_ASKED"]
+    assert [i["item"] for i in group["items"]] == [
+        "registered_rent_agreement_demand",  # marked first (preflight_priority)
+        "rent_or_lease_agreement",
+        "ownership_proof_applicant",
+    ]
+    first = group["items"][0]
+    key = "registered_rent_agreement_demand.iii.should_not_be_sought"
+    assert first["text"] == messages.explanations[key].text.en
+    assert first["cites"] == ["CBIC Instruction 03/2025, para 6A(iii)"]
+    reply = first["reply"]
+    assert reply["label"] == messages.preflight["reply_label"].en
+    assert reply["draft_notice"] == messages.reply.draft_notice.en
+    assert reply["text"].startswith("It is respectfully submitted that, as per para 6A(iii)")
+    assert reply["cites"] == ["CBIC Instruction 03/2025, para 6A(iii)"]
+
+
+def test_preflight_unknown_session_is_404_and_before_the_decision_409(client, store) -> None:
+    assert preflight_of(client, "no-such-session").status_code == 404
+    session = start(client)
+    response = preflight_of(client, session)
+    assert response.status_code == 409 and "no decided file" in response.json()["detail"]
+    conflict = store.create("hi", Finished(SimpleNamespace(kind="CONFLICT"), (), {}))
+    assert preflight_of(client, conflict.id).status_code == 409
+
+
+def test_preflight_waits_for_a_running_request(client, llm, store) -> None:
+    session = named(client, llm)
+    store.get(session).lock.acquire()
+    try:
+        response = preflight_of(client, session)
+    finally:
+        store.get(session).lock.release()
+    assert response.status_code == 409 and response.json()["detail"] == web._BUSY
+
+
+def test_preflight_logs_nothing(client, llm, caplog) -> None:
+    session = ramesh_rented(client, llm)
+    caplog.set_level(logging.DEBUG)
+    caplog.clear()
+    preflight_of(client, session)
+    assert [r for r in caplog.records if r.name.startswith("manzoor")] == []
+
+
+def test_the_preflight_summary_is_read_aloud_counts_only(client, llm, tts) -> None:
+    session = ramesh_rented(client, llm)
+    response = client.post(f"/api/session/{session}/speak", json={"what": "preflight", "n": 1})
+    assert response.status_code == 200
+    assert tts.requests[-1].text == "जिन बातों पर अधिकारी पूछ सकते हैं: 2।\nजिन पर किसी CA से बात करें: 1।"
+    fresh = start(client)
+    assert client.post(f"/api/session/{fresh}/speak", json={"what": "preflight"}).status_code == 409
+
+
+def test_the_decision_offers_the_preflight_only_for_a_decision(client, llm) -> None:
+    _, messages = web.get_pack()
+    session = start(client, "hi_deva")
+    script(llm, PREMISES, NO_SEZ)
+    client.post(f"/api/session/{session}/answer", json={"text": PREMISES_ANSWER})
+    decision = client.post(f"/api/session/{session}/answer", json={"text": SEZ_ANSWER}).json()
+    assert decision["preflight"] == {
+        "title": messages.preflight["title"].hi_deva,
+        "button": messages.preflight["button"].hi_deva,
+    }
+    conflict = Finished(SimpleNamespace(kind="CONFLICT"), (), {})
+    assert web.decision_view(conflict, messages, "en")["preflight"] is None
+
+
+def test_the_preflight_texts_the_user_gave() -> None:
+    _, messages = web.get_pack()
+    texts = messages.preflight
+    assert (texts["title"].hi, texts["button"].hi) == ("Officer ki nazar se", "Mera file jaanchein")
+    assert (texts["final_say"].hi, texts["final_say"].hi_deva, texts["final_say"].en) == (
+        "Yeh andaaza CBIC ke nirdesh par hai; aakhri faisla adhikari ka hai.",
+        "यह अंदाज़ा CBIC के निर्देश पर है; आख़िरी फ़ैसला अधिकारी का है।",
+        "This is an estimate based on CBIC's instruction; the final decision is the officer's.",
+    )
+    given = {
+        "fix": (
+            "Is document mein kuch theek karna hai. Officer is par sawaal kar sakte hain; apply "
+            "karne se pehle ise theek kar lein.",
+            "इस दस्तावेज़ में कुछ ठीक करना है। अधिकारी इस पर सवाल कर सकते हैं; अप्लाई करने से पहले इसे ठीक कर लें।",
+            "Something in this document needs fixing. The officer could ask about it; fix it "
+            "before you apply.",
+        ),
+        "check": (
+            "Is document par ek baat dekh lein. Officer is par sawaal kar sakte hain.",
+            "इस दस्तावेज़ पर एक बात देख लें। अधिकारी इस पर सवाल कर सकते हैं।",
+            "Look at one thing on this document. The officer could ask about it.",
+        ),
+        "summary_none": (
+            "Is jaanch mein koi baat saamne nahi aayi.",
+            "इस जाँच में कोई बात सामने नहीं आई।",
+            "This check found nothing to point out.",
+        ),
+    }
+    for key, (hi, hi_deva, en) in given.items():
+        assert (texts[key].hi, texts[key].hi_deva, texts[key].en) == (hi, hi_deva, en), key
+
+
+LANGS = ("hi", "hi_deva", "en")
+COMMON_WORDS = {"common", "commonly", "usually", "often", "aam", "aksar", "आम", "अक्सर"}
+
+
+def words_of(text: str) -> set[str]:
+    return set(re.findall(r"[^\s\d.,;:!?()\[\]{}\"'/|-]+", text.casefold()))
+
+
+def test_the_preflight_never_says_an_item_is_common(client, llm) -> None:
+    """The preflight_priority order is our display choice, not a CBIC statement: no text, and
+    no part of the spouse-path result (where the marks apply), may call an item common."""
+    _, messages = web.get_pack()
+    for text in messages.preflight.values():
+        for lang in LANGS:
+            assert not words_of(getattr(text, lang)) & COMMON_WORDS
+    for lang in LANGS:
+        session = named(client, llm, lang)
+        view = json.dumps(preflight_of(client, session).json(), ensure_ascii=False)
+        assert not words_of(view) & COMMON_WORDS, lang
+    script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "common" not in script_text.casefold()
+
+
+def test_the_page_has_the_preflight_section() -> None:
+    script_text = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert (
+        "if (decision.preflight) cards.push(preflightSection(decision.preflight));" in script_text
+    )
+    assert "await api(`/api/session/${state.sessionId}/preflight`, {})" in script_text
+    assert 'player({ what: "preflight", n: preflightsShown })' in script_text
+    assert 'if (request.what === "preflight") return' in script_text
+    assert "result.replaceChildren(" in script_text  # a re-run replaces the old result
+    assert '"details",\n        { class: "pf-reply" },' in script_text  # the reply: collapsed
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    assert ".pf-group.red {" in css and ".pf-reply summary" in css

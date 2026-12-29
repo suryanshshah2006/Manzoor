@@ -78,6 +78,9 @@ RULES_SCHEMA: dict[str, Any] = {
                     },
                 },
                 "source": _SOURCE,
+                # Our display order for the pre-flight's "should not be asked" list (lowest
+                # first, unmarked rules after, in rulebook order). Not a CBIC statement.
+                "preflight_priority": {"type": "integer", "minimum": 1},
             },
         },
         "condition": {
@@ -208,6 +211,24 @@ _STR_KEYS = {"type": "string"}
 SYSTEM_KEYS = ("reask", "name_reask", "escalation", "notice_escalation", "service_unavailable")
 # Texts read out by text-to-speech (beyond questions and document names), with their {names}.
 SPEECH_TEXTS: dict[str, frozenset[str]] = {"upload_title": frozenset({"n"})}
+# The pre-flight check ("Officer ki nazar se"), with their {names}. Items that reuse a rule's
+# explanation or a document-check text are not here. Each summary_* line must use {n}.
+PREFLIGHT_KINDS = ("WILL_LIKELY_BE_ASKED", "MAY_BE_ASKED", "SHOULD_NOT_BE_ASKED", "ASK_CA")
+PREFLIGHT_TEXTS: dict[str, frozenset[str]] = {
+    "title": frozenset(),
+    "button": frozenset(),
+    "final_say": frozenset(),
+    "missing": frozenset(),  # a required upload not uploaded yet
+    "fix": frozenset(),  # a document check said FIX
+    "check": frozenset(),  # a document check said CHECK
+    "reply_label": frozenset(),  # above the collapsed reply paragraph
+    **{f"heading_{kind.lower()}": frozenset() for kind in PREFLIGHT_KINDS},
+    **{f"chip_{kind.lower()}": frozenset() for kind in PREFLIGHT_KINDS},
+    "summary_asked": frozenset({"n"}),
+    "summary_not_asked": frozenset({"n"}),
+    "summary_ca": frozenset({"n"}),
+    "summary_none": frozenset(),
+}
 
 
 @dataclass(frozen=True)
@@ -356,8 +377,23 @@ def _text_entries(keys: dict[str, Any]) -> dict[str, Any]:
 MESSAGES_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["system", "questions", "explanations", "notice", "reply", "speech", "documents"],
+    "required": [
+        "system",
+        "questions",
+        "explanations",
+        "notice",
+        "reply",
+        "speech",
+        "documents",
+        "preflight",
+    ],
     "properties": {
+        "preflight": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": list(PREFLIGHT_TEXTS),
+            "properties": {key: {"$ref": "#/$defs/text"} for key in PREFLIGHT_TEXTS},
+        },
         "documents": {
             "type": "object",
             "additionalProperties": False,

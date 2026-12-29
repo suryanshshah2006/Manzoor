@@ -418,6 +418,7 @@ function showDecision(decision) {
       ),
     );
   }
+  if (decision.preflight) cards.push(preflightSection(decision.preflight));
   if (decision.ask_ca.length) {
     cards.push(el("section", { class: "card gold" }, el("h3", {}, t("askCa")), itemList(decision.ask_ca)));
   }
@@ -559,6 +560,83 @@ function showCheck(data, result) {
     ),
   );
   if (state.autoplay) voice.play();
+}
+
+// ---- pre-flight: "Officer ki nazar se" --------------------------------------------------
+// The file as an officer would see it, from the decision and the checks so far. It can run
+// before or after uploads; each run replaces the last one. No score, counts only.
+
+let preflightsShown = 0; // a new number per run, so its audio is never an older run's
+const PREFLIGHT_COLOUR = {
+  WILL_LIKELY_BE_ASKED: "red",
+  MAY_BE_ASKED: "gold",
+  SHOULD_NOT_BE_ASKED: "ink",
+  ASK_CA: "gold",
+};
+
+function preflightSection(texts) {
+  const result = el("div", { class: "preflight-result", "aria-live": "polite" });
+  const button = el("button", { type: "button", class: "btn btn-line preflight-button" }, texts.button);
+  button.addEventListener("click", () => runPreflight(button, result));
+  return el("section", { class: "card preflight" }, el("h3", {}, texts.title), button, result);
+}
+
+async function runPreflight(button, result) {
+  if (state.busy || !state.sessionId) return;
+  state.busy = true;
+  button.disabled = true;
+  result.replaceChildren(el("p", { class: "bubble wait" }, "..."));
+  try {
+    showPreflight(await api(`/api/session/${state.sessionId}/preflight`, {}), result);
+  } catch (error) {
+    result.replaceChildren(el("p", { class: "bubble note" }, error.message));
+  } finally {
+    button.disabled = false;
+    state.busy = false;
+  }
+}
+
+function showPreflight(data, result) {
+  preflightsShown += 1;
+  const voice = player({ what: "preflight", n: preflightsShown });
+  const groups = data.groups.map((group) =>
+    el(
+      "div",
+      { class: `pf-group ${PREFLIGHT_COLOUR[group.kind] || "gold"}` },
+      el("span", { class: "chip" }, group.chip),
+      el("h4", {}, group.heading),
+      el("ul", {}, ...group.items.map(preflightItem)),
+    ),
+  );
+  result.replaceChildren(
+    el("p", { class: "pf-summary" }, data.summary),
+    voice.node,
+    ...groups,
+    el("p", { class: "final-say" }, data.final_say),
+  );
+  if (state.autoplay) voice.play();
+}
+
+function preflightItem(item) {
+  const reply = item.reply
+    ? el(
+        "details",
+        { class: "pf-reply" },
+        el("summary", {}, item.reply.label),
+        el("p", { class: "draft-notice" }, item.reply.draft_notice),
+        el("p", { class: "letter" }, item.reply.text),
+        citeLine(item.reply.cites),
+      )
+    : null;
+  return el(
+    "li",
+    {},
+    el("span", { class: "item-name" }, item.name),
+    el("span", { class: "item-text" }, item.text),
+    ...item.findings.map((text) => el("span", { class: "item-text pf-finding" }, text)),
+    citeLine(item.cites),
+    reply,
+  );
 }
 
 // ---- voice ------------------------------------------------------------------------------
@@ -989,6 +1067,7 @@ let nowPlaying = null; // the <audio> element playing now
 function speechKey(request) {
   if (request.what === "result_summary") return `${state.sessionId}|result_summary`;
   if (request.what === "document") return `${state.sessionId}|document|${request.item}|${request.n}`;
+  if (request.what === "preflight") return `${state.sessionId}|preflight|${request.n}`;
   if (request.what === "detail") return [state.lang, "detail", request.fact, request.reask ? 1 : 0].join("|");
   return [state.lang, "question", request.fact || "", request.reask ? 1 : 0].join("|");
 }

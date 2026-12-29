@@ -5,7 +5,13 @@ import re
 from pathlib import Path
 
 import pytest
-from rules_helpers import documents_section, notice_section, reply_section, speech_section
+from rules_helpers import (
+    documents_section,
+    notice_section,
+    preflight_section,
+    reply_section,
+    speech_section,
+)
 
 from manzoor_agents import (
     ESCALATION_REASON,
@@ -483,11 +489,13 @@ _NOTICE = json.dumps(notice_section(["q", "z"]))  # JSON is valid YAML
 _REPLY = json.dumps(reply_section())
 _SPEECH = json.dumps(speech_section())
 _DOCUMENTS = json.dumps(documents_section())
+_PREFLIGHT = json.dumps(preflight_section())
 MESSAGES_YAML = f"""
 documents: {_DOCUMENTS}
 notice: {_NOTICE}
 reply: {_REPLY}
 speech: {_SPEECH}
+preflight: {_PREFLIGHT}
 system: {{reask: {TEXT}, name_reask: {TEXT}, escalation: {TEXT}, notice_escalation: {TEXT},
   service_unavailable: {TEXT}}}
 questions:

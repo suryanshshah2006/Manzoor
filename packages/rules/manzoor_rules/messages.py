@@ -1,6 +1,6 @@
 """Load and validate a journey's messages.yaml: system texts, questions per fact, explanations,
-the notice texts of the REG-03 checker, the texts of the REG-04 reply draft and the texts of
-the document check.
+the notice texts of the REG-03 checker, the texts of the REG-04 reply draft, the texts of
+the document check and of the pre-flight check.
 
 Loading and checking only. Nothing here renders, fills in or chooses text.
 """
@@ -27,6 +27,7 @@ from manzoor_rules.schema import (
     MESSAGES_SCHEMA,
     NOTICE_FIXED,
     NOTICE_VERDICTS,
+    PREFLIGHT_TEXTS,
     REPLY_CHECKLIST,
     REPLY_LETTER,
     REPLY_OPEN_ITEMS,
@@ -212,6 +213,7 @@ class Messages:
     reply: Reply
     speech: Mapping[str, Text]  # exactly SPEECH_TEXTS: texts only text-to-speech reads out
     documents: DocumentTexts
+    preflight: Mapping[str, Text]  # exactly PREFLIGHT_TEXTS: the pre-flight check
 
     def all_texts(self) -> Iterator[tuple[str, Text]]:
         """(where, text) for every system text, question, answer label, explanation and
@@ -228,6 +230,8 @@ class Messages:
         for key, text in self.speech.items():
             yield f"speech.{key}", text
         yield from self.documents.all_texts()
+        for key, text in self.preflight.items():
+            yield f"preflight.{key}", text
 
 
 def load_messages(path: str | Path, journey: Journey) -> Messages:
@@ -266,6 +270,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
                 for group in DOCUMENT_GROUPS
             )
         ),
+        preflight=MappingProxyType({key: _text(raw) for key, raw in doc["preflight"].items()}),
     )
     problems += _notice_problems(messages.notice, journey)
     problems += _reply_problems(messages.reply)
@@ -273,6 +278,10 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         where = f"{MESSAGES_FILE}: speech.{key}"
         problems += _placeholder_problems(where, text, SPEECH_TEXTS[key])
         problems += _missing_placeholder_problems(where, text, SPEECH_TEXTS[key])
+    for key, text in messages.preflight.items():
+        where = f"{MESSAGES_FILE}: preflight.{key}"
+        problems += _placeholder_problems(where, text, PREFLIGHT_TEXTS[key])
+        problems += _missing_placeholder_problems(where, text, PREFLIGHT_TEXTS[key])
     for where, text in messages.documents.all_texts():
         names = DOCUMENT_FINDINGS.get(where.removeprefix("documents.findings."), frozenset())
         problems += _placeholder_problems(f"{MESSAGES_FILE}: {where}", text, names)
@@ -281,7 +290,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
         (where, lang, getattr(text, lang)) for where, text in messages.all_texts() for lang in LANGS
     ]
     for where, lang, value in [*texts, *messages.reply.all_texts()]:
-        strict = where.startswith(("notice.", "reply."))  # no accusing words either
+        strict = where.startswith(("notice.", "reply.", "preflight."))  # no accusing words
         document = where.startswith("documents.")  # never "valid" either
         allowed = ALLOWED_PHRASES.get((where, lang))
         for word in find_banned_wording(value, strict, allowed, document):

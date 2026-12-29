@@ -196,6 +196,23 @@ textarea {
 .card .doc-card.gold .chip { background: var(--ink); color: var(--gold); }
 .card .doc-card.red .chip { background: transparent; color: var(--red); border: 1.5px solid var(--red); }
 
+/* ---- pre-flight: "Officer ki nazar se" ---------------------------------------------- */
+.preflight-result:empty { display: none; }
+.preflight-result { margin-top: 0.8rem; }
+.pf-summary { margin: 0 0 0.5rem; font-weight: 600; white-space: pre-line; }
+.pf-group { margin-top: 0.8rem; padding: 0.7rem 0.8rem; border-radius: var(--radius); background: #fffdf7; }
+.pf-group h4 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.pf-group.red { border: 2px solid var(--red); }
+.pf-group.gold { border: 2px solid var(--gold); background: var(--gold-soft); }
+.pf-group.ink { border: 2px solid var(--ink); }
+.card .pf-group.red .chip { background: transparent; color: var(--red); border: 1.5px solid var(--red); }
+.card .pf-group.gold .chip { background: var(--ink); color: var(--gold); }
+.card .pf-group.ink .chip { background: var(--ink); color: #fff; }
+.pf-finding { color: var(--ink-2); }
+.pf-reply { margin-top: 0.5rem; }
+.pf-reply summary { cursor: pointer; font-weight: 600; }
+.pf-reply .draft-notice { margin: 0.5rem 0; font-size: 0.85rem; }
+
 details.card summary { cursor: pointer; font-weight: 700; list-style-position: inside; }
 details.card[open] summary { margin-bottom: 0.6rem; }
 

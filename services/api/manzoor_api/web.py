@@ -51,14 +51,21 @@ from manzoor_agents import (
     IntakeAgent,
     NoticeEscalation,
     NoticeRead,
+    PreflightItem,
+    PreflightKind,
+    PreflightPack,
+    PreflightRefused,
     ServiceUnavailable,
     draft_reply,
+    item_text,
+    preflight,
     read_document,
     read_notice,
     rejection_reason,
     render_findings,
     render_notice,
 )
+from manzoor_agents import summary as preflight_summary
 from manzoor_agents.documents import FILE_TYPES, MAX_BYTES
 from manzoor_agents.llm import GeminiProvider, LLMError, LLMProvider
 from manzoor_api.pricing import Pricing
@@ -219,7 +226,7 @@ class TextIn(BaseModel):
 
 
 class SpeakIn(BaseModel):
-    what: Literal["question", "result_summary", "detail", "document"]
+    what: Literal["question", "result_summary", "detail", "document", "preflight"]
     fact: str | None = None  # a question of this journey (or, for detail, a detail key)
     reask: bool = False  # with fact: read the re-ask line first, as that bubble showed it
     item: str | None = None  # for document: the requirement id of a checked document
@@ -338,6 +345,9 @@ def speak(
             raise ManzoorError(409, "That document has not been checked.")
         rule = get_documents()[0][body.item]
         text = check_text(rule, record, messages, text_lang)
+    elif body.what == "preflight":  # counts only, from the same items the page shows
+        items = _preflight_items(session, pack, get_documents()[0])
+        text = preflight_summary(items, messages, text_lang)
     else:
         if body.what == "question" and body.fact is not None:
             if body.fact not in messages.questions:
@@ -358,6 +368,95 @@ def speak(
     else:
         log.info("spoke %s: %d characters (cached)", body.what, len(text))
     return Response(audio, media_type="audio/wav")
+
+
+@router.post("/session/{session_id}/preflight")
+def preflight_check(
+    session_id: str, pack: Pack, documents: Documents, store: Store
+) -> dict[str, Any]:
+    """The file as an officer would see it, from the session's Decision and stored check
+    codes only: no LLM, nothing logged. Run again at any time: the result replaces the old."""
+    session = _live(store, session_id)
+    _, messages = pack
+    rules, _ = documents
+    with _busy(session):
+        items = _preflight_items(session, pack, rules)
+    return preflight_view(items, session, messages, rules)
+
+
+def _preflight_items(
+    session: Session, pack: tuple[Journey, Messages], rules: Mapping[str, DocumentRule]
+) -> list[PreflightItem]:
+    journey, messages = pack
+    try:
+        return preflight(
+            session.turn,
+            session.checks,
+            PreflightPack(messages, rules, journey.preflight_priorities),
+        )
+    except PreflightRefused:
+        raise ManzoorError(409, "There is no decided file to check yet.") from None
+
+
+def preflight_view(
+    items: list[PreflightItem],
+    session: Session,
+    messages: Messages,
+    rules: Mapping[str, DocumentRule],
+) -> dict[str, Any]:
+    """The items grouped by kind (non-empty groups, in PreflightKind order), each with its
+    document's plain name, text, the document check's finding texts, cite and, for
+    SHOULD_NOT_BE_ASKED, the ready reply paragraph. Counts in the summary; no score."""
+    lang = session.lang
+    texts = messages.preflight
+    groups = []
+    for kind in PreflightKind:
+        members = [item for item in items if item.kind is kind]
+        if not members:
+            continue
+        name = kind.value.lower()
+        groups.append(
+            {
+                "kind": kind.value,
+                "heading": getattr(texts[f"heading_{name}"], lang),
+                "chip": getattr(texts[f"chip_{name}"], lang),
+                "items": [_preflight_item_view(item, session, messages, rules) for item in members],
+            }
+        )
+    return {
+        "type": "preflight",
+        "summary": preflight_summary(items, messages, lang),
+        "final_say": getattr(texts["final_say"], lang),
+        "groups": groups,
+    }
+
+
+def _preflight_item_view(
+    item: PreflightItem, session: Session, messages: Messages, rules: Mapping[str, DocumentRule]
+) -> dict[str, Any]:
+    lang = session.lang
+    findings: list[str] = []
+    record = session.checks.get(item.item_id)
+    if item.finding_codes and record is not None:
+        rendered = render_findings(rules[item.item_id], record.findings, messages, lang)
+        findings = [finding.text for finding in rendered]
+    reply = None
+    if item.reply is not None:
+        reply = {
+            "label": getattr(messages.preflight["reply_label"], lang),
+            "draft_notice": getattr(messages.reply.draft_notice, lang),
+            "text": item.reply.text,
+            "cites": list(item.reply.cites),
+        }
+    return {
+        "item": item.item_id,
+        "name": getattr(messages.notice.documents[item.item_id], lang),
+        "text": item_text(item, messages, lang),
+        "finding_codes": list(item.finding_codes),
+        "findings": findings,
+        "cites": list(filter(None, (item.cite,))),
+        "reply": reply,
+    }
 
 
 @router.websocket("/session/{session_id}/voice-stream")
@@ -825,7 +924,16 @@ def decision_view(finished: Finished, messages: Messages, lang: str) -> dict[str
     documents = None
     if can_check:
         documents = {key: getattr(tips[key], lang) for key in ("upload", "final_say")}
-    return {"type": "decision", "kind": finished.result.kind, **groups, "documents": documents}
+    check = None  # the pre-flight section: only for a Decision, never for a Conflict
+    if not conflict:
+        check = {key: getattr(messages.preflight[key], lang) for key in ("title", "button")}
+    return {
+        "type": "decision",
+        "kind": finished.result.kind,
+        **groups,
+        "documents": documents,
+        "preflight": check,
+    }
 
 
 def _notice_view(

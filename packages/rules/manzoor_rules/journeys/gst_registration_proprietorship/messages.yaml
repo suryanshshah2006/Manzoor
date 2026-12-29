@@ -823,3 +823,84 @@ documents:
       hi: "jagah ke maalik ka naam"
       hi_deva: "जगह के मालिक का नाम"
       en: "the owner's name"
+
+# Pre-flight check ("Officer ki nazar se"): the file as an officer would see it, from the same
+# rules as the notice checker. Items that reuse a rule explanation or a document-check text
+# are not repeated here. Never an outcome: "could ask", never "will".
+preflight:
+  title:
+    hi: "Officer ki nazar se"
+    hi_deva: "अधिकारी की नज़र से"
+    en: "Through the officer's eyes"
+  button:
+    hi: "Mera file jaanchein"
+    hi_deva: "मेरी फ़ाइल जाँचें"
+    en: "Check my file"
+  final_say:
+    hi: "Yeh andaaza CBIC ke nirdesh par hai; aakhri faisla adhikari ka hai."
+    hi_deva: "यह अंदाज़ा CBIC के निर्देश पर है; आख़िरी फ़ैसला अधिकारी का है।"
+    en: "This is an estimate based on CBIC's instruction; the final decision is the officer's."
+  missing:
+    hi: "Yeh document abhi upload nahi hua hai. Iske bina officer ise maang sakte hain."
+    hi_deva: "यह दस्तावेज़ अभी अपलोड नहीं हुआ है। इसके बिना अधिकारी इसे माँग सकते हैं।"
+    en: "This document is not uploaded yet. Without it, the officer could ask for it."
+  fix:
+    hi: "Is document mein kuch theek karna hai. Officer is par sawaal kar sakte hain; apply karne se pehle ise theek kar lein."
+    hi_deva: "इस दस्तावेज़ में कुछ ठीक करना है। अधिकारी इस पर सवाल कर सकते हैं; अप्लाई करने से पहले इसे ठीक कर लें।"
+    en: "Something in this document needs fixing. The officer could ask about it; fix it before you apply."
+  check:
+    hi: "Is document par ek baat dekh lein. Officer is par sawaal kar sakte hain."
+    hi_deva: "इस दस्तावेज़ पर एक बात देख लें। अधिकारी इस पर सवाल कर सकते हैं।"
+    en: "Look at one thing on this document. The officer could ask about it."
+  reply_label:
+    hi: "Agar officer yeh maange: jawaab ka draft paragraph (angrezi mein)"
+    hi_deva: "अगर अधिकारी यह माँगें: जवाब का ड्राफ़्ट पैराग्राफ़ (अंग्रेज़ी में)"
+    en: "If the officer asks for this: a draft reply paragraph (in English)"
+  heading_will_likely_be_asked:
+    hi: "Officer yeh maang sakte hain"
+    hi_deva: "अधिकारी यह माँग सकते हैं"
+    en: "The officer could ask for these"
+  heading_may_be_asked:
+    hi: "Officer in par sawaal kar sakte hain"
+    hi_deva: "अधिकारी इन पर सवाल कर सकते हैं"
+    en: "The officer could ask about these"
+  heading_should_not_be_asked:
+    hi: "CBIC ke nirdesh ke mutabik yeh nahi maanga jaana chahiye"
+    hi_deva: "CBIC के निर्देश के मुताबिक़ यह नहीं माँगा जाना चाहिए"
+    en: "CBIC's instruction says these should not be asked for"
+  heading_ask_ca:
+    hi: "Inke liye kisi CA se baat karein"
+    hi_deva: "इनके लिए किसी CA से बात करें"
+    en: "Talk to a CA about these"
+  chip_will_likely_be_asked:
+    hi: "Pehle yeh karein"
+    hi_deva: "पहले यह करें"
+    en: "Do this first"
+  chip_may_be_asked:
+    hi: "Dekh lein"
+    hi_deva: "देख लें"
+    en: "Look at this"
+  chip_should_not_be_asked:
+    hi: "Nahi maangna chahiye"
+    hi_deva: "नहीं माँगना चाहिए"
+    en: "Should not be asked"
+  chip_ask_ca:
+    hi: "CA se poochhein"
+    hi_deva: "CA से पूछें"
+    en: "Ask a CA"
+  summary_asked:
+    hi: "Jin baaton par officer pooch sakte hain: {n}."
+    hi_deva: "जिन बातों पर अधिकारी पूछ सकते हैं: {n}।"
+    en: "Things the officer could ask about: {n}."
+  summary_not_asked:
+    hi: "Jo cheezein CBIC ke mutabik maangi nahi jaani chahiye: {n}."
+    hi_deva: "जो चीज़ें CBIC के मुताबिक़ माँगी नहीं जानी चाहिए: {n}।"
+    en: "Things CBIC says should not be asked for: {n}."
+  summary_ca:
+    hi: "Jin par kisi CA se baat karein: {n}."
+    hi_deva: "जिन पर किसी CA से बात करें: {n}।"
+    en: "Things to discuss with a CA: {n}."
+  summary_none:
+    hi: "Is jaanch mein koi baat saamne nahi aayi."
+    hi_deva: "इस जाँच में कोई बात सामने नहीं आई।"
+    en: "This check found nothing to point out."

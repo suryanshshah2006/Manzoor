@@ -169,6 +169,7 @@ def _build_rules(
                 status=Status(raw["then"]["status"]),
                 explanation_key=raw["then"]["explanation_key"],
                 reason=raw["then"].get("reason"),
+                preflight_priority=raw.get("preflight_priority"),
                 source=Source(src["title"], src["clause"], src["url"], src["retrieved_on"]),
             )
         )

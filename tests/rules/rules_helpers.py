@@ -134,6 +134,16 @@ def speech_section() -> dict[str, Any]:
     }
 
 
+def preflight_section() -> dict[str, Any]:
+    """A valid messages.yaml `preflight` section (fresh dicts)."""
+    from manzoor_rules import LANGS, PREFLIGHT_TEXTS
+
+    return {
+        key: {lang: " ".join([key, *(f"{{{n}}}" for n in sorted(names))]) for lang in LANGS}
+        for key, names in PREFLIGHT_TEXTS.items()
+    }
+
+
 def documents_section() -> dict[str, Any]:
     """A valid messages.yaml `documents` section (fresh dicts)."""
     from manzoor_rules import (

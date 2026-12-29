@@ -216,6 +216,15 @@ REQS = {
     ],
 }
 
+# preflight_priority: OUR choice of which "should not be asked" items the pre-flight shows first
+# (lowest first; unmarked rules follow in rulebook order). It is not a CBIC statement about which
+# demands are common. Marked: the registered rent agreement and the rent agreement on the
+# spouse/relative consent path, the deck's example.
+PRIORITY = {
+    "registered_rent_agreement_demand.spouse": 1,
+    "rent_or_lease_agreement.spouse": 2,
+}
+
 NOT_STATED = {
     "original_physical_copies": "Para 6A(i) says this only for owned premises; S1 is silent here.",
     "registered_rent_agreement_demand": "S1 says nothing about agreement registration on this pathway.",
@@ -252,6 +261,8 @@ def emit():
         "# Each description quotes S1 verbatim (see docs/sources.md); a test checks every quote.",
         "# Status codes: should_not_be_sought = 6A says the document should not be sought;",
         "# not_stated_in_source = UNRESOLVED, S1 is silent (listed under TO VERIFY).",
+        "# preflight_priority = OUR display order for the pre-flight's should-not-be-asked list",
+        "# (lowest first, then rulebook order). It is our choice, not a CBIC statement.",
         "rules:",
     ]
     for req, rows in REQS.items():
@@ -267,7 +278,8 @@ def emit():
                 desc = f"{label} ({clause}): {NOT_STATED[req]}"
             else:
                 desc = f'{label} ({clause}): "{Q[qkey]}"'
-            out.append(f"  - id: {req}.{tag}")
+            rule_id = f"{req}.{tag}"
+            out.append(f"  - id: {rule_id}")
             out.append(f"    description: {sq(desc)}")
             out.append(f"    requirement_id: {req}")
             out.append("    when:")
@@ -287,6 +299,9 @@ def emit():
                 f'      url: "{URL}"',
                 f'      retrieved_on: "{RETRIEVED}"',
             ]
+            if rule_id in PRIORITY:
+                out.append("    # our pre-flight display order, not a CBIC statement")
+                out.append(f"    preflight_priority: {PRIORITY[rule_id]}")
     return "\n".join(out) + "\n"
 
 

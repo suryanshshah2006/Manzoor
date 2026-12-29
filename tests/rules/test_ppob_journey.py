@@ -316,3 +316,19 @@ def test_generator_output_is_byte_identical_to_committed_rules_yaml(tmp_path: Pa
     assert out.read_bytes() == (PPOB_DIR / "rules.yaml").read_bytes(), (
         "rules.yaml is out of date or was edited by hand: run python tools/gen_ppob_rules.py"
     )
+
+
+def test_preflight_marks_name_real_should_not_be_sought_rules(ppob) -> None:
+    """The marks are our display order only: each names a real rule, and only on rules the
+    notice checker treats as should_not_be_sought; the YAML says it is not a CBIC statement."""
+    marks = ppob.preflight_priorities
+    assert marks == {
+        "registered_rent_agreement_demand.spouse": 1,
+        "rent_or_lease_agreement.spouse": 2,
+    }
+    by_id = {r.id: r for r in ppob.rules}
+    for rule_id in marks:
+        assert by_id[rule_id].explanation_key.endswith(".should_not_be_sought")
+    text = (PPOB_DIR / "rules.yaml").read_text(encoding="utf-8")
+    assert text.count("# our pre-flight display order, not a CBIC statement") == len(marks)
+    assert "It is our choice, not a CBIC statement." in text

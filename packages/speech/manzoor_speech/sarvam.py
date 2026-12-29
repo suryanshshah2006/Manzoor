@@ -12,8 +12,9 @@ tools/speech_smoke.py):
 Retries: like GeminiProvider, a 503 or 429 is retried after 2 s, then once more after 5 s;
 nothing else is retried (no other status, no timeout). Each attempt keeps the 20 s timeout
 and is recorded as one SpeechCall; price(call), if given, fills in the cost of an attempt
-that got HTTP 200 (a failed attempt is left unpriced). Errors carry the HTTP status, never
-the key.
+that got HTTP 200 (a failed attempt is left unpriced). Errors carry the HTTP status and
+Sarvam's own error message (see error_detail), never the key, the audio or the text sent.
+Callers log them (server log, terminal); they never go to the browser.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ TIMEOUT_S = 20.0
 RETRY_WAITS_S = (2.0, 5.0)  # waits before the 2nd and 3rd attempt, on 503 or 429 only
 MAX_ATTEMPTS = 1 + len(RETRY_WAITS_S)
 RETRYABLE = frozenset({429, 503})
+MAX_DETAIL_CHARS = 200
+_MESSAGE_KEYS = ("message", "detail", "code")  # Sarvam's error fields: nothing else is shown
 DEFAULT_STT_MODEL = "saaras:v4"
 DEFAULT_TTS_MODEL = "bulbul:v4-flash"
 _EXTENSIONS = {
@@ -56,6 +59,41 @@ _EVAL_EXTENSIONS = {"audio/mp4": "m4a", "audio/x-m4a": "m4a"}
 def base_type(content_type: str) -> str:
     """'audio/webm;codecs=opus' -> 'audio/webm'."""
     return content_type.split(";", 1)[0].strip().lower()
+
+
+def error_detail(response: httpx.Response, hide: str = "") -> str:
+    """Sarvam's error message from a failed response, at most MAX_DETAIL_CHARS, or "".
+
+    Only the message fields of a JSON body are used: {"error": {"message", "code"}},
+    {"detail": ...} or {"message": ...}; a list of details gives each one's "msg". Any other
+    field (an echoed "input", say) and any non-JSON body are left out, so the audio or the
+    text sent cannot come back through here. `hide`, if it appears, is masked as well.
+    """
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        data = data["error"]
+    if not isinstance(data, dict):
+        return ""
+    parts = []
+    for key in _MESSAGE_KEYS:
+        value = data.get(key)
+        if isinstance(value, str | int) and not isinstance(value, bool) and str(value).strip():
+            parts.append(str(value).strip())
+        elif isinstance(value, list):  # FastAPI-style validation errors
+            parts += [
+                item["msg"]
+                for item in value
+                if isinstance(item, dict) and isinstance(item.get("msg"), str)
+            ]
+    text = " ".join(" | ".join(parts).split())  # one line
+    if hide.strip():
+        text = text.replace(hide.strip(), "[text]")
+    if len(text) > MAX_DETAIL_CHARS:
+        text = text[: MAX_DETAIL_CHARS - 1] + "…"
+    return text
 
 
 class _Sarvam:
@@ -86,7 +124,10 @@ class _Sarvam:
     def __repr__(self) -> str:
         return f"{type(self).__name__}(model={self.model!r})"
 
-    def _post(self, path: str, usage: dict[str, Any], **request: Any) -> dict[str, Any]:
+    def _post(
+        self, path: str, usage: dict[str, Any], hide: str = "", **request: Any
+    ) -> dict[str, Any]:
+        """hide: the request text (TTS), masked if Sarvam's error message repeats it."""
         headers = {"api-subscription-key": self._api_key.get_secret_value()}
         what = f"Sarvam {self.kind.upper()}"
         waits = iter(RETRY_WAITS_S)
@@ -106,8 +147,12 @@ class _Sarvam:
             wait = next(waits, None) if response.status_code in RETRYABLE else None
             if wait is None:
                 tries = f" (after {attempt} attempts)" if attempt > 1 else ""
+                detail = error_detail(response, hide)
                 raise SpeechError(
-                    self._scrub(f"{what} call failed: HTTP {response.status_code}{tries}")
+                    self._scrub(
+                        f"{what} call failed: HTTP {response.status_code}{tries}"
+                        + (f": {detail}" if detail else "")
+                    )
                 )
             self._sleep(wait)
             attempt += 1
@@ -185,7 +230,7 @@ class SarvamTTS(_Sarvam):
         body = {"text": text, "language_code": language_code, "model": self.model}
         if self.speaker:
             body["speaker"] = self.speaker
-        data = self._post("/text-to-speech", {"characters": len(text)}, json=body)
+        data = self._post("/text-to-speech", {"characters": len(text)}, hide=text, json=body)
         audios = data.get("audios")
         if not (isinstance(audios, list) and audios and all(isinstance(a, str) for a in audios)):
             raise SpeechError("Sarvam TTS returned no audio")

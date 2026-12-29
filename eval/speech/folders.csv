@@ -1,0 +1,6 @@
+folder,speaker,noise,note
+.,S1,quiet,
+s1,S1,noisy,
+s2,S2,noisy,traffic, hoarse voice
+s3,S3,quiet,
+s4,S4,noisy,

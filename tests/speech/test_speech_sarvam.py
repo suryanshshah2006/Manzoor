@@ -22,7 +22,13 @@ from manzoor_speech import (
     silent_wav,
     wav_seconds,
 )
-from manzoor_speech.sarvam import BASE_URL, RETRY_WAITS_S, TIMEOUT_S
+from manzoor_speech.sarvam import (
+    BASE_URL,
+    MAX_DETAIL_CHARS,
+    RETRY_WAITS_S,
+    TIMEOUT_S,
+    error_detail,
+)
 
 KEY = "sk-TEST-not-a-real-sarvam-key-321"
 WAV = silent_wav(0.5)
@@ -123,6 +129,7 @@ def test_stt_sends_the_documented_multipart_request() -> None:
         ("audio/wav", "answer.wav"),
         ("audio/ogg; codecs=opus", "answer.ogg"),
         ("AUDIO/MPEG", "answer.mp3"),
+        ("audio/mp4", "answer.m4a"),  # eval recordings (phone voice memos)
     ],
 )
 def test_stt_names_the_file_by_its_type(content_type, filename) -> None:
@@ -198,7 +205,7 @@ def test_retries_end_with_an_error_naming_the_status_and_attempts() -> None:
     provider = stt(Server((503, {}), (503, {}), (503, {"detail": KEY})), sleeps)
     with pytest.raises(SpeechError) as caught:
         provider.transcribe(WAV, "audio/wav", "hi-IN", "translit")
-    assert str(caught.value) == "Sarvam STT call failed: HTTP 503 (after 3 attempts)"
+    assert str(caught.value) == "Sarvam STT call failed: HTTP 503 (after 3 attempts): **********"
     assert sleeps == [2.0, 5.0] and len(provider.calls) == 3
 
 
@@ -208,8 +215,61 @@ def test_other_statuses_are_not_retried(status) -> None:
     provider = stt(Server((status, {"error": {"message": f"bad key {KEY}"}})), sleeps)
     with pytest.raises(SpeechError) as caught:
         provider.transcribe(WAV, "audio/wav", "hi-IN", "translit")
-    assert str(caught.value) == f"Sarvam STT call failed: HTTP {status}"
+    assert str(caught.value) == f"Sarvam STT call failed: HTTP {status}: bad key **********"
     assert sleeps == [] and len(provider.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        (
+            {"error": {"message": "Unsupported audio format", "code": "invalid_request"}},
+            "Unsupported audio format | invalid_request",
+        ),
+        ({"detail": "sample rate\n  too high"}, "sample rate too high"),  # one line
+        ({"message": "Bad request", "code": 400}, "Bad request | 400"),
+        (
+            {"detail": [{"msg": "field required", "input": "SECRET"}, "x", {"msg": 1}]},
+            "field required",
+        ),  # never the echoed input
+        ({"error": "plain"}, ""),  # no message field
+        ({"request_id": "r-1", "input": "SECRET"}, ""),
+        ({"message": "", "code": True}, ""),
+        (["a list"], ""),
+        (b"<html>gateway SECRET</html>", ""),  # not JSON: never shown
+        ({"message": "x" * 500}, "x" * 199 + "…"),
+    ],
+)
+def test_error_detail_shows_only_sarvams_message(body, detail) -> None:
+    response = (
+        httpx.Response(400, content=body)
+        if isinstance(body, bytes)
+        else httpx.Response(400, json=body)
+    )
+    assert error_detail(response) == detail
+
+
+def test_stt_error_text_is_short_and_never_has_the_audio() -> None:
+    audio = WAV[:44] + b"AUDIO-BYTES-MARKER" + WAV[62:]
+    body = {"error": {"message": "Audio could not be decoded " + "y" * 300}}
+    provider = stt(Server((400, body)), [])
+    with pytest.raises(SpeechError) as caught:
+        provider.transcribe(audio, "audio/mpeg", "hi-IN", "translit")
+    text = str(caught.value)
+    assert text.startswith("Sarvam STT call failed: HTTP 400: Audio could not be decoded yyy")
+    assert len(text) == len("Sarvam STT call failed: HTTP 400: ") + MAX_DETAIL_CHARS
+    assert "AUDIO-BYTES-MARKER" not in text
+
+
+def test_tts_error_masks_the_text_sent() -> None:
+    said = "Aapka PPOB papa ka ghar hai."
+    body = {"detail": f"Text '{said}' contains unsupported characters", "input": said}
+    provider = tts(Server((422, body)))
+    with pytest.raises(SpeechError) as caught:
+        provider.speak(said, "hi-IN")
+    assert str(caught.value) == (
+        "Sarvam TTS call failed: HTTP 422: Text '[text]' contains unsupported characters"
+    )
 
 
 def test_a_timeout_is_final_at_once_and_names_only_its_type() -> None:

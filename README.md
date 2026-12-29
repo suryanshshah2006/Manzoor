@@ -64,6 +64,12 @@ expected value or `unclear`, note), then:
 python tools/eval_speech.py   # both STT modes -> the intake extraction; writes eval/speech/results.md
 ```
 
+More speakers and noise: put the same files (01.m4a..12.m4a) in a subfolder per speaker
+(`eval/speech/audio/s2/`, ...) and map each folder to a speaker code (S1..S4, never a name)
+and `quiet` or `noisy` in `eval/speech/folders.csv` (`.` is the audio folder itself). A folder
+that does not exist is skipped; a file missing from a folder that exists stops the eval.
+results.md adds counts by speaker and by noise, and S1 quiet vs S1 noisy.
+
 Cost and latency of one case (LIVE, billed): one synthetic Ramesh case through the real app
 code (no server started): two typed answers, the first question and the result summary spoken,
 one voice answer (`eval/speech/audio/04.m4a`, your own recording; if it is missing, the

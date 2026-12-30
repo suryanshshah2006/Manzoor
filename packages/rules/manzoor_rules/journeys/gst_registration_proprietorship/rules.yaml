@@ -904,7 +904,7 @@ rules:
     requirement_id: original_physical_copies
     when:
       eq: {fact: premises_type, value: owned_by_spouse_or_relative_or_other}
-    then: {status: UNRESOLVED, explanation_key: original_physical_copies.i.consent_path.not_stated_in_source, reason: not_stated_in_source}
+    then: {status: UNRESOLVED, explanation_key: original_physical_copies.i.not_stated_in_source, reason: not_stated_in_source}
     source:
       title: "CBIC Instruction No. 03/2025-GST"
       clause: "Para 6A(i)"

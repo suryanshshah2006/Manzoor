@@ -432,12 +432,7 @@ explanations:
     hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को इसके लिए क्वेरी नहीं उठानी चाहिए।"
     en: "Original paper copies of the documents are not needed in your situation, and CBIC's instruction says officers should not raise a query asking for them."
   original_physical_copies.i.not_stated_in_source:
-    cite: "CBIC Instruction 03/2025, para 6A(i), 6A(iia), 6A(iib), 6A(iva), 6A(ivb), 6A(v)"
-    hi: "Aapke case mein documents ki asli kaagazi copy maangi ja sakti hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
-    hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी माँगी जा सकती है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
-    en: "CBIC's instruction does not settle whether original paper copies can be asked for in your situation. Please confirm with a CA."
-  original_physical_copies.i.consent_path.not_stated_in_source:
-    cite: "CBIC Instruction 03/2025, para 6A(i), 6A(iii)"
+    cite: "CBIC Instruction 03/2025, para 6A(i)"
     hi: "Aapke case mein documents ki asli kaagazi copy maangi ja sakti hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
     hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी माँगी जा सकती है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
     en: "CBIC's instruction does not settle whether original paper copies can be asked for in your situation. Please confirm with a CA."

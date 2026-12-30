@@ -33,6 +33,9 @@ class RequirementResult:
     rule_id: str | None
     source: Source | None
     reason: str | None = None
+    # The clauses the applicant-facing cite names: the rule's own clause, then those of its
+    # unresolved_reason that the decided pathway rests on. Empty where no rule matched.
+    cite_clauses: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +45,7 @@ class RequirementResult:
             "rule_id": self.rule_id,
             "source": asdict(self.source) if self.source is not None else None,
             "reason": self.reason,
+            "cite_clauses": list(self.cite_clauses),
         }
 
 

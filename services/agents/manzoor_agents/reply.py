@@ -25,6 +25,7 @@ from manzoor_rules import (
     Messages,
     RequirementResult,
     Status,
+    applicant_cite,
 )
 from manzoor_rules.messages import BLANK
 
@@ -142,7 +143,7 @@ class _Builder:
             values["document"] = self.messages.notice.documents[row.requirement_id].en
             if verdict.kind in _REQUIREMENT_CITE:
                 values["para"] = _para(row)
-                cites = (self.messages.explanations[row.explanation_key].cite,)
+                cites = tuple(filter(None, (applicant_cite(row, self.messages),)))
         self.line(verdict.text_key, item, values, cites)
 
         key = _CHECKLIST.get(verdict.text_key)

@@ -43,6 +43,7 @@ from manzoor_rules import (
     Messages,
     RequirementResult,
     Status,
+    applicant_cite,
 )
 
 MAX_SHOULD_NOT_BE_ASKED = 3
@@ -162,9 +163,7 @@ _ASK_CA_TEXT = "documents.verdicts.ASK_CA"
 
 
 def _requirement_cite(row: RequirementResult, messages: Messages) -> str | None:
-    if row.explanation_key is None:
-        return None
-    return messages.explanations[row.explanation_key].cite
+    return applicant_cite(row, messages)
 
 
 def _not_to_be_asked(decision: Decision, pack: PreflightPack) -> list[PreflightItem]:

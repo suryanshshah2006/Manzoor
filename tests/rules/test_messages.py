@@ -22,11 +22,15 @@ from manzoor_rules import (
     ALLOWED_PHRASES,
     JOURNEYS_DIR,
     LANGS,
+    NO_RULE_MATCHED,
+    Decision,
     FactType,
     JourneyLoadError,
+    RequirementResult,
     Status,
+    applicant_cite,
+    evaluate,
     find_banned_wording,
-    join_clauses,
     load_journey,
     load_messages,
 )
@@ -177,10 +181,73 @@ def test_every_explanation_key_has_text_and_no_orphans(ppob) -> None:
 def test_each_cite_matches_the_clause_of_every_rule_using_the_key(ppob) -> None:
     journey, messages = ppob
     for rule in journey.rules:
-        para = join_clauses(rule.clauses).removeprefix("Para ")  # 6A(i), 6A(iii) with a reason
+        para = rule.source.clause.removeprefix("Para ")  # the pathway adds the rest: applicant_cite
         assert messages.explanations[rule.explanation_key].cite == (
             f"CBIC Instruction 03/2025, para {para}"
         ), rule.id
+
+
+COPIES = "original_physical_copies"
+PATHS = {  # the applicant's pathway -> the original-copies cite the applicant sees
+    "rented, unregistered agreement": (
+        {"premises_type": "rented_or_leased", "rent_agreement_available": True,
+         "utility_in_applicant_name": False, "rent_agreement_registered": False},
+        "para 6A(i), 6A(iia), 6A(iib)",
+    ),
+    "rented, registered agreement": (
+        {"premises_type": "rented_or_leased", "rent_agreement_available": True,
+         "utility_in_applicant_name": False, "rent_agreement_registered": True},
+        "para 6A(i), 6A(iia)",
+    ),
+    "rented, no agreement": (
+        {"premises_type": "rented_or_leased", "rent_agreement_available": False},
+        "para 6A(i), 6A(v)",
+    ),
+    "shared, unregistered agreement": (
+        {"premises_type": "shared", "rent_agreement_available": True,
+         "rent_agreement_registered": False},
+        "para 6A(i), 6A(iva)",
+    ),
+    "shared, no agreement": (
+        {"premises_type": "shared", "rent_agreement_available": False},
+        "para 6A(i), 6A(ivb)",
+    ),
+    "spouse": ({"premises_type": "owned_by_spouse_or_relative_or_other"}, "para 6A(i), 6A(iii)"),
+    "owned (no reason: the rule's own clause only)": (
+        {"premises_type": "owned_by_applicant"}, "para 6A(i)",
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", list(PATHS))
+@pytest.mark.parametrize("in_sez", [False, True])
+def test_the_applicant_cite_names_only_the_reason_clauses_of_their_pathway(
+    ppob, name, in_sez
+) -> None:
+    journey, messages = ppob
+    facts, expected = PATHS[name]
+    result = evaluate({**facts, "in_sez": in_sez}, journey)
+    assert isinstance(result, Decision)
+    row = next(r for r in result.requirements if r.requirement_id == COPIES)
+    assert applicant_cite(row, messages) == f"CBIC Instruction 03/2025, {expected}"
+    rule = next(r for r in journey.rules if r.id == row.rule_id)
+    assert set(row.cite_clauses) <= set(rule.clauses)  # the brief keeps the full list
+    assert row.to_dict()["cite_clauses"] == list(row.cite_clauses)
+
+
+def test_the_brief_keeps_every_clause_while_the_applicant_sees_their_path(ppob) -> None:
+    journey, _ = ppob
+    rule = next(r for r in journey.rules if r.id == f"{COPIES}.rented_or_shared")
+    assert rule.clauses == tuple(f"Para 6A({p})" for p in ("i", "iia", "iib", "iva", "ivb", "v"))
+
+
+def test_a_row_without_cite_clauses_cites_its_explanation_alone(ppob) -> None:
+    _, messages = ppob
+    key = f"{COPIES}.i.not_stated_in_source"
+    bare = RequirementResult(COPIES, Status.UNRESOLVED, key, None, None)  # hand-made
+    assert applicant_cite(bare, messages) == messages.explanations[key].cite
+    no_rule = RequirementResult(COPIES, Status.UNRESOLVED, None, None, None, NO_RULE_MATCHED)
+    assert applicant_cite(no_rule, messages) is None
 
 
 # Independent of the loader's own list: the words of non-negotiable rule 2, both scripts.

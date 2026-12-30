@@ -304,10 +304,8 @@ def test_physical_copies_on_the_consent_path_carry_our_reading_and_both_paragrap
     assert "physical" not in item.quotes[1].text and "original" not in item.quotes[1].text
     assert item.title.endswith("The rules leave this UNRESOLVED")
     assert item.short_title == f"{name[:1].upper()}{name[1:]}: {UNCLEAR_FOR_PATH}"
-    explanation = MESSAGES.explanations[
-        "original_physical_copies.i.consent_path.not_stated_in_source"
-    ]
-    assert explanation.cite == "CBIC Instruction 03/2025, para 6A(i), 6A(iii)"
+    explanation = MESSAGES.explanations["original_physical_copies.i.not_stated_in_source"]
+    assert explanation.cite == "CBIC Instruction 03/2025, para 6A(i)"  # the pathway adds 6A(iii)
     assert item.detail == f"What the applicant was told: “{explanation.text.en}”"
 
 

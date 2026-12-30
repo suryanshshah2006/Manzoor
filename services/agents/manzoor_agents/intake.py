@@ -30,6 +30,7 @@ from manzoor_rules import (
     Messages,
     NeedsInfo,
     Status,
+    applicant_cite,
     evaluate,
     validate_facts,
 )
@@ -395,12 +396,26 @@ class IntakeAgent:
     def _explain(self, result: Decision | Conflict) -> tuple[ExplainedRequirement, ...]:
         if isinstance(result, Decision):
             return tuple(
-                self._explained(r.requirement_id, r.status, r.rule_id, r.explanation_key, r.reason)
+                self._explained(
+                    r.requirement_id,
+                    r.status,
+                    r.rule_id,
+                    r.explanation_key,
+                    r.reason,
+                    applicant_cite(r, self.messages),
+                )
                 for r in result.requirements
             )
         conflicting = [self._rules[rid] for c in result.conflicts for rid in c.rule_ids]
         return tuple(
-            self._explained(r.requirement_id, r.status, r.id, r.explanation_key, r.reason)
+            self._explained(
+                r.requirement_id,
+                r.status,
+                r.id,
+                r.explanation_key,
+                r.reason,
+                self.messages.explanations[r.explanation_key].cite,
+            )
             for r in conflicting
         )
 
@@ -411,6 +426,7 @@ class IntakeAgent:
         rule_id: str | None,
         key: str | None,
         reason: str | None,
+        cite: str | None,
     ) -> ExplainedRequirement:
         explanation = self.messages.explanations.get(key) if key is not None else None
         return ExplainedRequirement(
@@ -419,7 +435,7 @@ class IntakeAgent:
             rule_id=rule_id,
             explanation_key=key,
             explanation=getattr(explanation.text, self.lang) if explanation else None,
-            cite=explanation.cite if explanation else None,
+            cite=cite,
             reason=reason,
         )
 

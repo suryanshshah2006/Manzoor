@@ -27,6 +27,7 @@ from manzoor_rules.messages import (
     Question,
     Reply,
     Text,
+    applicant_cite,
     find_banned_wording,
     load_messages,
 )
@@ -112,6 +113,7 @@ __all__ = [
     "Question",
     "Reply",
     "Text",
+    "applicant_cite",
     "find_banned_wording",
     "load_messages",
     "NO_RULE_MATCHED",

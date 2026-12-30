@@ -45,6 +45,7 @@ from manzoor_rules import (
     RequirementResult,
     Result,
     Status,
+    applicant_cite,
     evaluate,
 )
 from manzoor_rules.conditions import FactValue
@@ -304,7 +305,7 @@ def _item(row: RequirementResult, messages: Messages) -> WhatIfItem:
     key = row.explanation_key
     if key is None:  # no rule matched: a CA question
         return WhatIfItem(row.requirement_id, _NO_RULE_TEXT, None)
-    return WhatIfItem(row.requirement_id, f"explanations.{key}", messages.explanations[key].cite)
+    return WhatIfItem(row.requirement_id, f"explanations.{key}", applicant_cite(row, messages))
 
 
 def text_of(text_key: str, messages: Messages, lang: str) -> str:

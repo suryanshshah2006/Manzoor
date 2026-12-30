@@ -39,14 +39,17 @@ header { border-bottom: 2px solid #1f1d1a; padding-bottom: 6pt; margin-bottom: 1
 h1 { font-size: 15pt; margin: 0 0 4pt; }
 h2 { font-size: 11.5pt; text-transform: uppercase; letter-spacing: .06em; margin: 16pt 0 6pt;
   border-bottom: 1px solid #c9c2b4; padding-bottom: 2pt; break-after: avoid; }
-p { margin: 3pt 0; }
+p { margin: 3pt 0; orphans: 3; widows: 3; }
+h2, h3, h4 { break-after: avoid; page-break-after: avoid; }
 .meta, .muted { color: #5b554b; }
 .toolbar { text-align: right; margin-bottom: 8pt; }
 button { font: inherit; padding: 4pt 12pt; border: 1px solid #1f1d1a; background: #fff;
   border-radius: 3pt; cursor: pointer; }
 .item { border-left: 3px solid #b08a2e; padding: 2pt 0 2pt 9pt; margin: 8pt 0;
-  break-inside: avoid; }
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .item h3 { font-size: 10.5pt; margin: 0 0 2pt; }
+.item > h3 + p { break-before: avoid; page-break-before: avoid; }
+blockquote, li { break-inside: avoid; page-break-inside: avoid; }
 h3 { font-size: 10.5pt; margin: 10pt 0 3pt; }
 h4 { font-size: 10pt; font-style: italic; font-weight: normal; margin: 6pt 0 2pt; }
 blockquote { margin: 4pt 0 0; padding: 4pt 8pt; background: #f7f4ec; font-size: 9.5pt; }
@@ -55,6 +58,8 @@ table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
 th, td { text-align: left; vertical-align: top; padding: 3pt 5pt;
   border-bottom: 1px solid #e2dccf; }
 th { font-weight: bold; background: #f7f4ec; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
 ul { margin: 3pt 0; padding-left: 14pt; }
 pre { white-space: pre-wrap; font: 9.5pt/1.45 "Courier New", monospace; background: #f7f4ec;
   padding: 6pt 8pt; margin: 4pt 0; }
@@ -122,20 +127,24 @@ def render_html(brief: Handoff, nonce: str) -> str:
 
     parts.append("<h2>b. Facts as the applicant gave them</h2>")
     parts.append(
-        "<table><tr><th>Question</th><th>Answer</th><th>In the applicant's words</th></tr>"
+        "<table><thead><tr><th>Question</th><th>Answer</th><th>In the applicant's words</th></tr>"
+        "</thead><tbody>"
     )
     parts += [
         f"<tr><td>{e(f.question)}</td><td>{e(f.answer)}</td>"
         f"<td>{e(f.words) if f.words else f'<span class=muted>{NOT_RECORDED}</span>'}</td></tr>"
         for f in brief.facts
     ]
-    parts.append("</table>")
+    parts.append("</tbody></table>")
 
     parts.append("<h2>c. Documents</h2>")
     if not brief.documents:
         parts.append('<p class="muted">No pathway was decided, so no upload list exists.</p>')
     else:
-        parts.append("<table><tr><th>Document</th><th>Status</th><th>Check result</th></tr>")
+        parts.append(
+            "<table><thead><tr><th>Document</th><th>Status</th><th>Check result</th></tr>"
+            "</thead><tbody>"
+        )
         for doc in brief.documents:
             findings = "".join(f"<li>{e(text)}</li>" for text in doc.findings)
             result = e(doc.verdict or "")
@@ -144,7 +153,7 @@ def render_html(brief: Handoff, nonce: str) -> str:
             parts.append(
                 f"<tr><td>{e(doc.name)}</td><td>{e(doc.status)}</td><td>{result}</td></tr>"
             )
-        parts.append("</table>")
+        parts.append("</tbody></table>")
         parts.append(
             '<p class="muted">Only the check result is kept: never the file, and nothing read '
             "from it.</p>"

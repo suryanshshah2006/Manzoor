@@ -202,7 +202,7 @@ REQS = {
     "original_physical_copies": [
         ("owned", "I", "i", "i_physical", "query_should_not_be_raised"),
         ("rented_or_shared", "N", "i", None),
-        ("spouse", "N", "i", None, "consent_path.not_stated_in_source"),
+        ("spouse", "N", "i", None),
     ],
     "registered_rent_agreement_demand": [
         ("owned", "N", "i", None),

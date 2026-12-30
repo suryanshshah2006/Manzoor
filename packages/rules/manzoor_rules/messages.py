@@ -21,6 +21,7 @@ from jsonschema import Draft202012Validator
 from manzoor_rules.errors import JourneyLoadError
 from manzoor_rules.loader import _read_yaml, _schema_problems
 from manzoor_rules.model import FactType, Journey, Status, join_clauses
+from manzoor_rules.results import RequirementResult
 from manzoor_rules.schema import (
     ALLOWED_PHRASES,
     DOCUMENT_FINDINGS,
@@ -551,6 +552,19 @@ def _example_problems(
     return problems
 
 
+def applicant_cite(row: RequirementResult, messages: Messages) -> str | None:
+    """The cite the applicant sees for a decided row: its explanation's cite (which ends with
+    the rule's own clause), then the row's other cite_clauses, those of the rule's
+    unresolved_reason that the decided pathway rests on: "..., para 6A(i), 6A(iib)". None
+    where no rule matched."""
+    if row.explanation_key is None:
+        return None
+    cite = messages.explanations[row.explanation_key].cite
+    if len(row.cite_clauses) < 2:
+        return cite
+    return cite + join_clauses(row.cite_clauses)[len(row.cite_clauses[0]) :]
+
+
 def _pathway_problems(pathways: Mapping[str, str], journey: Journey) -> list[str]:
     """A pathway label for exactly the clauses CONFIRMED rules cite."""
     cited = {r.source.clause for r in journey.rules if r.status is Status.CONFIRMED}
@@ -563,7 +577,7 @@ def _pathway_problems(pathways: Mapping[str, str], journey: Journey) -> list[str
 def _explanation_problems(explanations: dict[str, Any], journey: Journey) -> list[str]:
     clauses_by_key: dict[str, set[str]] = {}
     for rule in journey.rules:
-        clauses_by_key.setdefault(rule.explanation_key, set()).add(join_clauses(rule.clauses))
+        clauses_by_key.setdefault(rule.explanation_key, set()).add(rule.source.clause)
 
     problems = [
         f"{MESSAGES_FILE}: no explanation for key {key!r}"

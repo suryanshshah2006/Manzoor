@@ -22,6 +22,7 @@ from manzoor_rules import (
     Messages,
     RequirementResult,
     Status,
+    applicant_cite,
 )
 
 UNLISTED = "unlisted"
@@ -199,8 +200,9 @@ def _cites(verdict: Verdict, entry_cite: str | None, messages: Messages) -> tupl
         VerdictKind.NOT_ON_THEIR_PATH,
         VerdictKind.NEEDS_CA,
     )
-    if uses_requirement and row is not None and row.explanation_key is not None:
-        cites.append(messages.explanations[row.explanation_key].cite)
+    cite = applicant_cite(row, messages) if uses_requirement and row is not None else None
+    if cite is not None:
+        cites.append(cite)
     if entry_cite is not None:
         cites.append(entry_cite)
     return tuple(cites)

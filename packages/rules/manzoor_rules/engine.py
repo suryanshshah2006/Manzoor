@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 from manzoor_rules.conditions import FactValue, evaluate_condition
 from manzoor_rules.errors import InvalidFactsError
@@ -75,6 +76,7 @@ def evaluate(facts: Mapping[str, FactValue], journey: Journey) -> Result:
                     rule.id,
                     rule.source,
                     reason=rule.reason,
+                    cite_clauses=(rule.source.clause,),
                 )
             )
         elif unknown:
@@ -99,7 +101,26 @@ def evaluate(facts: Mapping[str, FactValue], journey: Journey) -> Result:
             ),
             undecided_requirements=tuple(undecided),
         )
-    return Decision(tuple(decided), trace)
+    return Decision(_with_pathway_cites(decided, journey), trace)
+
+
+def _with_pathway_cites(
+    rows: list[RequirementResult], journey: Journey
+) -> tuple[RequirementResult, ...]:
+    """A row whose rule has an unresolved_reason cites, after its own clause, only the
+    reason's clauses that the decided pathway rests on: a clause some CONFIRMED row cites."""
+    pathway = {row.source.clause for row in rows if row.status is Status.CONFIRMED and row.source}
+    rules = {rule.id: rule for rule in journey.rules}
+    out = []
+    for row in rows:
+        rule = rules.get(row.rule_id or "")
+        reason = rule.unresolved_reason if rule is not None else None
+        if reason is not None:
+            own = row.cite_clauses
+            extra = tuple(c for c in reason.clauses if c in pathway and c not in own)
+            row = replace(row, cite_clauses=own + extra)
+        out.append(row)
+    return tuple(out)
 
 
 def _outcome(rule: Rule) -> tuple[Status, str]:

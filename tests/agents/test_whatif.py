@@ -31,6 +31,7 @@ from manzoor_rules import (
     NeedsInfo,
     RequirementResult,
     Status,
+    applicant_cite,
     evaluate,
     find_banned_wording,
     load_journey,
@@ -161,7 +162,8 @@ def test_every_what_if_equals_the_engine_on_the_changed_facts() -> None:
                 row = rows[item.requirement_id]
                 explanation = MESSAGES.explanations[row.explanation_key]
                 assert item.text_key == f"explanations.{row.explanation_key}"
-                assert item.cite == explanation.cite
+                assert item.cite == applicant_cite(row, MESSAGES)
+                assert item.cite.startswith(explanation.cite)
         shown = [i.requirement_id for key in SHOWN for i in getattr(result, key)]
         assert sorted(shown + lists["not_shown"]) == sorted(rows)  # none lost, none invented
         assert result.needs_ca == bool(lists["ask_ca"])

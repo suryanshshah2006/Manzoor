@@ -34,6 +34,7 @@ from manzoor_rules import (
     NeedsInfo,
     RequirementResult,
     Status,
+    applicant_cite,
     evaluate,
     find_banned_wording,
     load_document_rules,
@@ -195,13 +196,8 @@ def test_ramesh_rented_old_receipt_and_no_id() -> None:
             PreflightKind.ASK_CA,
             "original_physical_copies",
             (),
-            MESSAGES.explanations[
-                next(
-                    r.explanation_key
-                    for r in decide(RENTED).requirements
-                    if r.requirement_id == "original_physical_copies"
-                )
-            ].cite,
+            # its own clause, then the reason's clauses this pathway rests on
+            "CBIC Instruction 03/2025, para 6A(i), 6A(iia), 6A(iib)",
         ),
     ]
     assert summary(items, MESSAGES, "hi") == (
@@ -258,7 +254,7 @@ def test_cbic_unclear_items_are_ask_ca_with_their_explanation() -> None:
         item = items[row.requirement_id]
         assert item.kind is PreflightKind.ASK_CA
         assert item.text_key == f"explanations.{row.explanation_key}"
-        assert item.cite == MESSAGES.explanations[row.explanation_key].cite
+        assert item.cite == applicant_cite(row, MESSAGES)
 
 
 def test_a_conditional_item_and_a_requirement_no_rule_matched_are_ask_ca() -> None:

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from rules_helpers import write_journey
+from rules_helpers import eq, rule, write_journey
 
 from manzoor_rules import (
     CLAUSES_FILE,
@@ -56,8 +56,9 @@ def test_every_clause_has_its_heading_in_s1(clauses) -> None:
 
 def test_every_cited_clause_has_a_text(clauses) -> None:
     journey = load_journey(PPOB_DIR)
-    cited = {rule.source.clause for rule in journey.rules}
-    cited |= {rule.source.clause for rule in load_document_rules(PPOB_DIR, journey).values()}
+    cited = {clause for r in journey.rules for clause in r.clauses}  # with a reason's path clause
+    cited |= {r.source.clause for r in load_document_rules(PPOB_DIR, journey).values()}
+    assert "Para 6A(iii)" in cited
     assert cited <= set(clauses.texts)
     assert "Para 8(v)" in clauses.texts  # the grounds for a query: an unclear notice demand
 
@@ -106,3 +107,14 @@ def test_a_toy_journey_loads_with_its_clause(tmp_path: Path) -> None:
     clause = load_journey(folder).rules[0].source.clause
     _write(folder, SOURCE + f'clauses: {{"{clause}": "Some words."}}\n')
     assert load_clauses(folder, load_journey(folder)).texts == {clause: "Some words."}
+
+
+def test_every_clause_of_an_unresolved_reason_needs_a_text(tmp_path: Path) -> None:
+    reason = {"clauses": ["TOY - not real law", "Toy 2"], "reading": "x"}
+    marked = {**rule("r1", "req1", eq("a", True), "UNRESOLVED"), "unresolved_reason": reason}
+    folder = write_journey(tmp_path / "j", rules=[marked])
+    _write(folder, SOURCE + 'clauses: {"TOY - not real law": "Some words."}\n')
+    with pytest.raises(JourneyLoadError, match="no text for clause 'Toy 2'"):
+        load_clauses(folder, load_journey(folder))
+    _write(folder, SOURCE + 'clauses: {"TOY - not real law": "Words.", "Toy 2": "More."}\n')
+    assert set(load_clauses(folder, load_journey(folder)).texts) == {"TOY - not real law", "Toy 2"}

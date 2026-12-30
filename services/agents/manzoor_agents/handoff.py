@@ -2,10 +2,13 @@
 
 build_handoff(case, pack) turns what the session holds into a brief, in English, for the
 applicant's CA. The applicant opens, prints or copies it and sends it himself; nothing here
-sends anything. Sections, in order:
+sends anything. At the top: the decided pathway in plain English (messages.yaml
+handoff.pathways), its paragraph, and the required documents. Sections, in order:
 
 a. open_items: why this came to the CA. Each item carries the exact paragraph and its verbatim
    text (clauses.yaml, generated from docs/sources.md), so the CA reads the actual clause.
+   An UNRESOLVED rule with an unresolved_reason adds our one-line reading, labelled as ours
+   (READING_LABEL), and quotes every clause the reason lists.
 b. facts: each intake fact as he gave it, in plain English, and his own words: the evidence
    quote of each accepted answer, which the session keeps in memory only (and, for a
    two-unclear-answers escalation, the answers that could not be read); else "not recorded".
@@ -55,6 +58,8 @@ FOOTER = (
     "Nothing has been submitted. Session date: {date}."
 )
 NOT_RECORDED = "not recorded"
+READING_LABEL = "Manzoor's reading, not CBIC's words"
+UNCLEAR_FOR_PATH = "CBIC unclear for this path"  # the short summary's word for such an item
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 # Plain English for the CA: codes are never shown alone.
@@ -156,6 +161,8 @@ class OpenItem:
     title: str
     detail: str
     quotes: tuple[Quote, ...]  # empty only for a requirement no rule matched: nothing to cite
+    reading: str | None = None  # our reading of the quotes (READING_LABEL), never CBIC's words
+    short_title: str | None = None  # the short summary's title, where it differs from title
 
 
 @dataclass(frozen=True)
@@ -182,6 +189,8 @@ class Group:
 @dataclass(frozen=True)
 class Handoff:
     outcome: str
+    pathway: tuple[Quote, ...]  # (clause, the pathway it sets in plain English); empty: none
+    required: tuple[str, ...]  # the required documents of the pathway
     names: tuple[tuple[str, str], ...]  # (label, name as typed)
     open_items: tuple[OpenItem, ...]
     facts: tuple[FactLine, ...]
@@ -225,6 +234,8 @@ class _Builder:
         clauses = self.pack.clauses
         return Handoff(
             outcome=self._outcome(turn),
+            pathway=self._pathway(decision) if isinstance(decision, Decision) else (),
+            required=tuple(line.name for line in documents),
             names=tuple(
                 (f"{NAME_LABELS.get(key, key)} ({NAMES_NOTE})", value)
                 for key in DOCUMENT_DETAILS
@@ -241,6 +252,17 @@ class _Builder:
             session_date=session_date(case.started),
             counts=counts,
         )
+
+    # ---- the pathway ------------------------------------------------------------------
+
+    def _pathway(self, decision: Decision) -> tuple[Quote, ...]:
+        """Each clause the CONFIRMED rows cite, in rulebook order, with its plain label."""
+        clauses = dict.fromkeys(
+            row.source.clause
+            for row in decision.requirements
+            if row.status is Status.CONFIRMED and row.source is not None
+        )
+        return tuple(Quote(clause, self.messages.pathways[clause]) for clause in clauses)
 
     # ---- a. why this came to you ------------------------------------------------------------
 
@@ -296,9 +318,14 @@ class _Builder:
         title = f"{self._title(row.requirement_id)}: {title_end}"
         if row.source is None:  # no rule matched: there is no paragraph to cite
             return OpenItem(title, "No rule of the journey covers this requirement.", ())
-        assert row.explanation_key is not None  # a matched rule always has an explanation
+        assert row.explanation_key is not None and row.rule_id is not None  # a matched rule
         detail = told(self.messages.explanations[row.explanation_key].text.en)
-        return OpenItem(title, detail, (self._row_quote(row),))
+        reason = self.rules[row.rule_id].unresolved_reason
+        if reason is None:
+            return OpenItem(title, detail, (self._row_quote(row),))
+        quotes = tuple(self._quote(clause) for clause in reason.clauses)
+        short = f"{self._title(row.requirement_id)}: {UNCLEAR_FOR_PATH}"
+        return OpenItem(title, detail, quotes, reason.reading, short)
 
     def _conflict(self, requirement_id: str, rule_ids: tuple[str, ...]) -> OpenItem:
         clauses = dict.fromkeys(self.rules[rule_id].source.clause for rule_id in rule_ids)

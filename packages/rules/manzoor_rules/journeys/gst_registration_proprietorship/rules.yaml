@@ -6,6 +6,8 @@
 # not_stated_in_source = UNRESOLVED, S1 is silent (listed under TO VERIFY).
 # preflight_priority = OUR display order for the pre-flight's should-not-be-asked list
 # (lowest first, then rulebook order). It is our choice, not a CBIC statement.
+# unresolved_reason = OUR one-line reading of why a rule is UNRESOLVED, with the clauses
+# it rests on (its own source clause among them). Not CBIC's words.
 rules:
 
   # ---- ownership_proof_applicant
@@ -882,17 +884,36 @@ rules:
       clause: "Para 6A(i)"
       url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
       retrieved_on: "2026-12-27"
-  - id: original_physical_copies.not_owned
-    description: 'Any premises other than owned (Para 6A(i)): Para 6A(i) says this only for owned premises; S1 is silent here.'
+  - id: original_physical_copies.rented_or_shared
+    description: 'Rented or shared premises (Para 6A(i)): Para 6A(i) says this only for owned premises; S1 is silent here.'
     requirement_id: original_physical_copies
     when:
-      in: {fact: premises_type, values: [rented_or_leased, owned_by_spouse_or_relative_or_other, shared]}
+      in: {fact: premises_type, values: [rented_or_leased, shared]}
     then: {status: UNRESOLVED, explanation_key: original_physical_copies.i.not_stated_in_source, reason: not_stated_in_source}
     source:
       title: "CBIC Instruction No. 03/2025-GST"
       clause: "Para 6A(i)"
       url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
       retrieved_on: "2026-12-27"
+    # our reading of these clauses, not CBIC's words
+    unresolved_reason:
+      clauses: ["Para 6A(i)", "Para 6A(iia)", "Para 6A(iib)", "Para 6A(iva)", "Para 6A(ivb)", "Para 6A(v)"]
+      reading: '6A(i) says officers should not seek original physical copies for owned premises; the paragraphs for rented and shared premises do not say this.'
+  - id: original_physical_copies.spouse
+    description: 'Premises of spouse, relative or other (Para 6A(i)): Para 6A(i) says this only for owned premises; S1 is silent here.'
+    requirement_id: original_physical_copies
+    when:
+      eq: {fact: premises_type, value: owned_by_spouse_or_relative_or_other}
+    then: {status: UNRESOLVED, explanation_key: original_physical_copies.i.consent_path.not_stated_in_source, reason: not_stated_in_source}
+    source:
+      title: "CBIC Instruction No. 03/2025-GST"
+      clause: "Para 6A(i)"
+      url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
+      retrieved_on: "2026-12-27"
+    # our reading of these clauses, not CBIC's words
+    unresolved_reason:
+      clauses: ["Para 6A(i)", "Para 6A(iii)"]
+      reading: '6A(i) says officers should not seek original physical copies for owned premises; 6A(iii), which covers this applicant''s consent path, does not say this.'
 
   # ---- registered_rent_agreement_demand
   - id: registered_rent_agreement_demand.owned
@@ -906,6 +927,10 @@ rules:
       clause: "Para 6A(i)"
       url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
       retrieved_on: "2026-12-27"
+    # our reading of these clauses, not CBIC's words
+    unresolved_reason:
+      clauses: ["Para 6A(i)"]
+      reading: '6A(i) says no additional document should be requested for proof of ownership of owned premises, but it does not expressly mention a rent agreement, so whether that sentence covers this demand is a judgement for a CA.'
   - id: registered_rent_agreement_demand.rented_unregistered
     description: 'Rented, unregistered agreement, utility not in applicant''s name (Para 6A(iib)): "in case where Rent/Lease Agreement is not registered, then agreement alongwith any one of the documents mentioned in the above list and a copy of the identity proof of the lessor should be sufficient"'
     requirement_id: registered_rent_agreement_demand
@@ -963,6 +988,10 @@ rules:
       clause: "Para 6A(v)"
       url: "https://cbic-gst.gov.in/pdf/ins-gst-no-03-2025.pdf"
       retrieved_on: "2026-12-27"
+    # our reading of these clauses, not CBIC's words
+    unresolved_reason:
+      clauses: ["Para 6A(v)"]
+      reading: '6A(v) says an affidavit with a possession document, such as an electricity bill in the applicant''s name, should suffice, but it does not expressly say officers should not ask for a registered rent agreement.'
   - id: registered_rent_agreement_demand.spouse
     description: 'Premises of spouse, relative or other (Para 6A(iii)): "no additional documents from the applicant should be sought"'
     requirement_id: registered_rent_agreement_demand

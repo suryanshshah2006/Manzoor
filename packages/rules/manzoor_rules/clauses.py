@@ -40,7 +40,7 @@ def load_clauses(path: str | Path, journey: Journey) -> Clauses:
     if problems:
         raise JourneyLoadError(problems)
     texts = doc["clauses"]
-    cited = sorted({rule.source.clause for rule in journey.rules})
+    cited = sorted({clause for rule in journey.rules for clause in rule.clauses})
     problems = [f"{CLAUSES_FILE}: no text for clause {c!r}" for c in cited if c not in texts]
     if problems:
         raise JourneyLoadError(problems)

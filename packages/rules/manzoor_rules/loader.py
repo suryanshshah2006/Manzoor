@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator, ValidationError
 
 from manzoor_rules.conditions import Gte, In, Known, Leaf, Lte, leaves, parse_condition
 from manzoor_rules.errors import JourneyLoadError
-from manzoor_rules.model import Fact, FactType, Journey, Rule, Source, Status
+from manzoor_rules.model import Fact, FactType, Journey, Rule, Source, Status, UnresolvedReason
 from manzoor_rules.schema import FACTS_SCHEMA, RULES_SCHEMA
 
 JOURNEYS_DIR = Path(__file__).parent / "journeys"
@@ -160,6 +160,8 @@ def _build_rules(
                 f"{RULES_FILE}: rule {rule_id!r}: source.retrieved_on "
                 f"{src['retrieved_on']!r} is not a real date"
             )
+        unresolved = raw.get("unresolved_reason")
+        problems += _reason_problems(rule_id, unresolved, raw["then"]["status"], src["clause"])
         rules.append(
             Rule(
                 id=rule_id,
@@ -170,10 +172,32 @@ def _build_rules(
                 explanation_key=raw["then"]["explanation_key"],
                 reason=raw["then"].get("reason"),
                 preflight_priority=raw.get("preflight_priority"),
+                unresolved_reason=(
+                    UnresolvedReason(tuple(unresolved["clauses"]), unresolved["reading"])
+                    if unresolved
+                    else None
+                ),
                 source=Source(src["title"], src["clause"], src["url"], src["retrieved_on"]),
             )
         )
     return rules, problems
+
+
+def _reason_problems(
+    rule_id: str, reason: dict[str, Any] | None, status: str, clause: str
+) -> list[str]:
+    """An unresolved_reason belongs only on an UNRESOLVED rule, and the rule's own source
+    clause (the one it cites) is among its clauses. That every clause has a text is checked
+    with clauses.yaml (load_clauses)."""
+    if reason is None:
+        return []
+    where = f"{RULES_FILE}: rule {rule_id!r}: unresolved_reason"
+    problems = []
+    if status != Status.UNRESOLVED:
+        problems.append(f"{where} on a {status} rule")
+    if clause not in reason["clauses"]:
+        problems.append(f"{where}: the rule's own clause {clause!r} is not among its clauses")
+    return problems
 
 
 def _leaf_problems(leaf: Leaf, facts: dict[str, Fact]) -> list[str]:

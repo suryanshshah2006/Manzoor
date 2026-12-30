@@ -224,9 +224,21 @@ decided to register. If asked "do I have to register?", the engine answers UNRES
       Search for a Rajasthan (Jaipur zone) trade notice.
 - [ ] S3: thresholds and compulsory-registration cases (later slice).
 - [ ] PPOB pack — UNRESOLVED (not_stated_in_source): may an officer ask for original physical
-      copies on non-owned premises? 6A(i) forbids it only for owned premises.
+      copies on non-owned premises? 6A(i) forbids it only for owned premises. Both rules carry an
+      unresolved_reason (our reading, not CBIC's words): original_physical_copies.spouse (6A(i),
+      6A(iii)) and original_physical_copies.rented_or_shared (6A(i), 6A(iia), 6A(iib), 6A(iva),
+      6A(ivb), 6A(v)): the paragraphs for those paths do not say this. 6A(iii)'s "no additional
+      documents from the applicant should be sought" is about additional documents, not
+      original copies, so it is not read as settling this.
 - [ ] PPOB pack — UNRESOLVED (not_stated_in_source): may an officer demand a registered rent
       agreement on owned premises (6A(i)) or rented premises with no agreement (6A(v))? S1 is silent.
+- [ ] For CA review: may be should-not-be-sought. registered_rent_agreement_demand.owned (6A(i)):
+      6A(i) says "no additional document should be requested from the applicant for proof of
+      ownership of the premises of the applicant", but does not expressly mention a rent
+      agreement. Kept UNRESOLVED.
+- [ ] For CA review: may be should-not-be-sought. registered_rent_agreement_demand.rented_no_agreement
+      (6A(v)): 6A(v) says an affidavit with a possession document "should suffice", but does not
+      expressly say officers should not ask for a registered rent agreement. Kept UNRESOLVED.
 - [ ] PPOB pack — reading to confirm: 6A(iib) "no additional documents pertaining to the lessor
       should be sought" is read as covering the lessor's ownership proof as well as identity proof.
 - [ ] PPOB pack — reading to confirm: 6A(iva) "documents ... relating to the ownership of the

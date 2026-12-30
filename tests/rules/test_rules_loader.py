@@ -5,7 +5,20 @@ from pathlib import Path
 import pytest
 from rules_helpers import DEFAULT_FACTS, TOY_DIR, eq, fact, rule, source, write_journey
 
-from manzoor_rules import FactType, JourneyLoadError, Status, load_journey
+from manzoor_rules import (
+    FactType,
+    JourneyLoadError,
+    Status,
+    UnresolvedReason,
+    join_clauses,
+    load_journey,
+)
+
+REASON = {"clauses": ["Toy 2", "TOY - not real law"], "reading": "Ours."}
+
+
+def unresolved(reason: dict) -> dict:
+    return {**rule("r1", "req1", eq("a", True), "UNRESOLVED"), "unresolved_reason": reason}
 
 
 def test_toy_journey_loads() -> None:
@@ -63,6 +76,31 @@ def test_preflight_priority_is_optional_and_read_when_given(tmp_path: Path) -> N
     assert [r.preflight_priority for r in journey.rules] == [3, None]
     assert journey.preflight_priorities == {"r1": 3}
     assert load_journey(TOY_DIR).preflight_priorities == {}
+
+
+def test_unresolved_reason_is_optional_and_its_clauses_are_the_rules(tmp_path: Path) -> None:
+    only_own = unresolved({"clauses": ["TOY - not real law"], "reading": "Mine."})
+    only_own["id"] = "r3"
+    plain = rule("r2", "req2", eq("a", True), "UNRESOLVED")
+    journey = load_journey(write_journey(tmp_path, rules=[unresolved(REASON), plain, only_own]))
+    first, second, third = journey.rules
+    assert first.unresolved_reason == UnresolvedReason(("Toy 2", "TOY - not real law"), "Ours.")
+    assert first.clauses == ("Toy 2", "TOY - not real law")  # in the order listed
+    assert second.unresolved_reason is None and second.clauses == ("TOY - not real law",)
+    assert third.clauses == ("TOY - not real law",)  # one clause: the rule's own
+
+
+@pytest.mark.parametrize(
+    ("clauses", "joined"),
+    [
+        (("Para 6A(i)",), "Para 6A(i)"),
+        (("Para 6A(i)", "Para 6A(iii)"), "Para 6A(i), 6A(iii)"),
+        (("Para 8(v)", "Rule 9"), "Para 8(v), Rule 9"),
+        (("Toy", "Toy 2"), "Toy, Toy 2"),  # one word: nothing to drop
+    ],
+)
+def test_join_clauses_does_not_repeat_the_first_word(clauses, joined) -> None:
+    assert join_clauses(clauses) == joined
 
 
 def _no_source() -> dict:
@@ -256,6 +294,46 @@ REFUSALS = [
         None,
         [{**R_OK, "preflight_priority": True}],
         "not of type 'integer'",
+    ),
+    (
+        "unresolved_reason on a CONFIRMED rule",
+        None,
+        [{**R_OK, "unresolved_reason": REASON}],
+        "rule 'r1': unresolved_reason on a CONFIRMED rule",
+    ),
+    (
+        "unresolved_reason without the rule's own clause",
+        None,
+        [unresolved({**REASON, "clauses": ["Other", "Toy 2"]})],
+        "unresolved_reason: the rule's own clause 'TOY - not real law' is not among its clauses",
+    ),
+    (
+        "unresolved_reason without its reading",
+        None,
+        [unresolved({"clauses": ["TOY - not real law"]})],
+        "'reading' is a required property",
+    ),
+    (
+        "unresolved_reason with no clause",
+        None,
+        [unresolved({**REASON, "clauses": []})],
+        "should be non-empty",
+    ),
+    (
+        "unresolved_reason with a clause twice",
+        None,
+        [unresolved({**REASON, "clauses": ["TOY - not real law", "TOY - not real law"]})],
+        "has non-unique elements",
+    ),
+    (
+        "unresolved_reason with the old shape",
+        None,
+        [
+            unresolved(
+                {"neighbour_clause": "TOY - not real law", "path_clause": "x", "reading": "r"}
+            )
+        ],
+        "'clauses' is a required property",
     ),
 ]
 

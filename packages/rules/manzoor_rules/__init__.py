@@ -30,7 +30,16 @@ from manzoor_rules.messages import (
     find_banned_wording,
     load_messages,
 )
-from manzoor_rules.model import Fact, FactType, Journey, Rule, Source, Status
+from manzoor_rules.model import (
+    Fact,
+    FactType,
+    Journey,
+    Rule,
+    Source,
+    Status,
+    UnresolvedReason,
+    join_clauses,
+)
 from manzoor_rules.results import (
     NO_RULE_MATCHED,
     Conflict,
@@ -122,6 +131,8 @@ __all__ = [
     "Source",
     "Status",
     "TraceEntry",
+    "UnresolvedReason",
+    "join_clauses",
     "Tri",
     "evaluate",
     "load_journey",

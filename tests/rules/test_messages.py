@@ -26,6 +26,7 @@ from manzoor_rules import (
     JourneyLoadError,
     Status,
     find_banned_wording,
+    join_clauses,
     load_journey,
     load_messages,
 )
@@ -176,7 +177,7 @@ def test_every_explanation_key_has_text_and_no_orphans(ppob) -> None:
 def test_each_cite_matches_the_clause_of_every_rule_using_the_key(ppob) -> None:
     journey, messages = ppob
     for rule in journey.rules:
-        para = rule.source.clause.removeprefix("Para ")
+        para = join_clauses(rule.clauses).removeprefix("Para ")  # 6A(i), 6A(iii) with a reason
         assert messages.explanations[rule.explanation_key].cite == (
             f"CBIC Instruction 03/2025, para {para}"
         ), rule.id
@@ -397,6 +398,20 @@ REFUSALS = [
      "True is not of type 'string' (value parsed as boolean; quote it, e.g. 'yes')"),
     ("not a mapping", "- a list\n", "messages.yaml: <root>: "),
     ("no system section", _mutated(lambda d: d.pop("system")), "'system' is a required property"),
+    # ---- handoff.pathways: a label for exactly the clauses CONFIRMED rules cite
+    ("no pathways", _mutated(lambda d: d["handoff"].pop("pathways")),
+     "'pathways' is a required property"),
+    ("no pathway label", _mutated(lambda d: d["handoff"].update(pathways={"Other": "x"})),
+     "handoff.pathways: no label for clause 'TOY - not real law'"),
+    ("orphan pathway label",
+     _mutated(lambda d: d["handoff"]["pathways"].update(Other="x")),
+     "handoff.pathways: 'Other' is not cited by any CONFIRMED rule"),
+    ("empty pathway label",
+     _mutated(lambda d: d["handoff"]["pathways"].update({"TOY - not real law": ""})),
+     "should be non-empty"),
+    ("banned in pathway label",
+     _mutated(lambda d: d["handoff"]["pathways"].update({"TOY - not real law": "Approved path"})),
+     "handoff.pathways.TOY - not real law.en: banned wording 'Approv'"),
     ("missing system text", _mutated(lambda d: d["system"].pop("escalation")),
      "'escalation' is a required property"),
     ("missing notice escalation text", _mutated(lambda d: d["system"].pop("notice_escalation")),

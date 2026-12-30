@@ -75,9 +75,9 @@ PATH = {
     "shared_unregistered": ("Shared, unregistered agreement", [P(SHARED), A(True), R(False)]),
     "shared_registered": ("Shared, registered agreement", [P(SHARED), A(True), R(True)]),
     "shared_no_agreement": ("Shared, no agreement", [P(SHARED), A(False)]),
-    "not_owned": (
-        "Any premises other than owned",
-        [("in", "premises_type", [RENTED, SPOUSE, SHARED])],
+    "rented_or_shared": (
+        "Rented or shared premises",
+        [("in", "premises_type", [RENTED, SHARED])],
     ),
     "in_sez": ("In SEZ or SEZ developer", [S(True)]),
     "not_in_sez": ("Not in SEZ and not an SEZ developer", [S(False)]),
@@ -201,7 +201,8 @@ REQS = {
     ],
     "original_physical_copies": [
         ("owned", "I", "i", "i_physical", "query_should_not_be_raised"),
-        ("not_owned", "N", "i", None),
+        ("rented_or_shared", "N", "i", None),
+        ("spouse", "N", "i", None, "consent_path.not_stated_in_source"),
     ],
     "registered_rent_agreement_demand": [
         ("owned", "N", "i", None),
@@ -223,6 +224,34 @@ REQS = {
 PRIORITY = {
     "registered_rent_agreement_demand.spouse": 1,
     "rent_or_lease_agreement.spouse": 2,
+}
+
+# unresolved_reason: why an UNRESOLVED rule is unresolved, for the CA brief: (the clauses it
+# rests on, the rule's own source clause among them; OUR one-line reading). The reading is
+# ours, not CBIC's words; the brief quotes every listed clause verbatim.
+UNRESOLVED_REASON = {
+    "original_physical_copies.rented_or_shared": (
+        ["i", "iia", "iib", "iva", "ivb", "v"],
+        "6A(i) says officers should not seek original physical copies for owned premises; "
+        "the paragraphs for rented and shared premises do not say this.",
+    ),
+    "original_physical_copies.spouse": (
+        ["i", "iii"],
+        "6A(i) says officers should not seek original physical copies for owned premises; "
+        "6A(iii), which covers this applicant's consent path, does not say this.",
+    ),
+    "registered_rent_agreement_demand.owned": (
+        ["i"],
+        "6A(i) says no additional document should be requested for proof of ownership of owned "
+        "premises, but it does not expressly mention a rent agreement, so whether that sentence "
+        "covers this demand is a judgement for a CA.",
+    ),
+    "registered_rent_agreement_demand.rented_no_agreement": (
+        ["v"],
+        "6A(v) says an affidavit with a possession document, such as an electricity bill in the "
+        "applicant's name, should suffice, but it does not expressly say officers should not ask "
+        "for a registered rent agreement.",
+    ),
 }
 
 NOT_STATED = {
@@ -263,6 +292,8 @@ def emit():
         "# not_stated_in_source = UNRESOLVED, S1 is silent (listed under TO VERIFY).",
         "# preflight_priority = OUR display order for the pre-flight's should-not-be-asked list",
         "# (lowest first, then rulebook order). It is our choice, not a CBIC statement.",
+        "# unresolved_reason = OUR one-line reading of why a rule is UNRESOLVED, with the clauses",
+        "# it rests on (its own source clause among them). Not CBIC's words.",
         "rules:",
     ]
     for req, rows in REQS.items():
@@ -299,6 +330,15 @@ def emit():
                 f'      url: "{URL}"',
                 f'      retrieved_on: "{RETRIEVED}"',
             ]
+            if rule_id in UNRESOLVED_REASON:
+                paras, reading = UNRESOLVED_REASON[rule_id]
+                listed = ", ".join(f'"Para 6A({para})"' for para in paras)
+                out += [
+                    "    # our reading of these clauses, not CBIC's words",
+                    "    unresolved_reason:",
+                    f"      clauses: [{listed}]",
+                    f"      reading: {sq(reading)}",
+                ]
             if rule_id in PRIORITY:
                 out.append("    # our pre-flight display order, not a CBIC statement")
                 out.append(f"    preflight_priority: {PRIORITY[rule_id]}")

@@ -20,7 +20,7 @@ from jsonschema import Draft202012Validator
 
 from manzoor_rules.errors import JourneyLoadError
 from manzoor_rules.loader import _read_yaml, _schema_problems
-from manzoor_rules.model import FactType, Journey
+from manzoor_rules.model import FactType, Journey, Status, join_clauses
 from manzoor_rules.schema import (
     ALLOWED_PHRASES,
     DOCUMENT_FINDINGS,
@@ -217,6 +217,9 @@ class Messages:
     preflight: Mapping[str, Text]  # exactly PREFLIGHT_TEXTS: the pre-flight check
     whatif: Mapping[str, Text]  # exactly WHATIF_TEXTS: the what-if questions
     handoff: Mapping[str, Text]  # exactly HANDOFF_TEXTS: the CA handoff file buttons
+    # clause -> the pathway it sets, in plain English (English only: the CA brief); one for
+    # every clause a CONFIRMED rule cites
+    pathways: Mapping[str, str]
     # fact -> value ("true" / "false" or the enum value) -> an example what-if question, in
     # chip order; only bool and enum facts, each value one of that fact's
     whatif_examples: Mapping[str, Mapping[str, Text]]
@@ -265,6 +268,7 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
 
     problems = _question_problems(doc["questions"], journey)
     problems += _explanation_problems(doc["explanations"], journey)
+    problems += _pathway_problems(doc["handoff"]["pathways"], journey)
     messages = Messages(
         questions=MappingProxyType(
             {
@@ -293,7 +297,10 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
             )
         ),
         preflight=MappingProxyType({key: _text(raw) for key, raw in doc["preflight"].items()}),
-        handoff=MappingProxyType({key: _text(raw) for key, raw in doc["handoff"].items()}),
+        handoff=MappingProxyType(
+            {key: _text(raw) for key, raw in doc["handoff"].items() if key != "pathways"}
+        ),
+        pathways=MappingProxyType(dict(doc["handoff"]["pathways"])),
         whatif=MappingProxyType(
             {
                 key: _text(raw)
@@ -347,7 +354,8 @@ def load_messages(path: str | Path, journey: Journey) -> Messages:
     texts = [
         (where, lang, getattr(text, lang)) for where, text in messages.all_texts() for lang in LANGS
     ]
-    for where, lang, value in [*texts, *messages.reply.all_texts()]:
+    pathways = [(f"handoff.pathways.{c}", "en", t) for c, t in messages.pathways.items()]
+    for where, lang, value in [*texts, *messages.reply.all_texts(), *pathways]:
         strict = where.startswith(("notice.", "reply.", "preflight.", "whatif.", "handoff."))
         document = where.startswith("documents.")  # never "valid" either
         allowed = ALLOWED_PHRASES.get((where, lang))
@@ -543,10 +551,19 @@ def _example_problems(
     return problems
 
 
+def _pathway_problems(pathways: Mapping[str, str], journey: Journey) -> list[str]:
+    """A pathway label for exactly the clauses CONFIRMED rules cite."""
+    cited = {r.source.clause for r in journey.rules if r.status is Status.CONFIRMED}
+    where = f"{MESSAGES_FILE}: handoff.pathways"
+    return [f"{where}: no label for clause {c!r}" for c in sorted(cited - set(pathways))] + [
+        f"{where}: {c!r} is not cited by any CONFIRMED rule" for c in sorted(set(pathways) - cited)
+    ]
+
+
 def _explanation_problems(explanations: dict[str, Any], journey: Journey) -> list[str]:
     clauses_by_key: dict[str, set[str]] = {}
     for rule in journey.rules:
-        clauses_by_key.setdefault(rule.explanation_key, set()).add(rule.source.clause)
+        clauses_by_key.setdefault(rule.explanation_key, set()).add(join_clauses(rule.clauses))
 
     problems = [
         f"{MESSAGES_FILE}: no explanation for key {key!r}"

@@ -27,6 +27,8 @@ from manzoor_agents.handoff import (
     DEMANDS,
     NOTICE_VERDICTS,
     QUERY_GROUNDS_CLAUSE,
+    READING_LABEL,
+    UNCLEAR_FOR_PATH,
     VERDICTS,
     NoticeLine,
     session_date,
@@ -164,18 +166,23 @@ def sources_text() -> str:
 
 def clean_of_quotes(text: str, brief) -> str:
     """The text without the verbatim clause texts (CBIC's own words may say "approval") and
-    without the footer sentence that names the app."""
+    without the two texts that name the app: the footer sentence and our reading's label."""
     for item in brief.open_items:
         for quote in item.quotes:
             text = text.replace(quote.text, " ")
-    return text.replace(APP_NAME_FOOTER, " ")
+    return text.replace(APP_NAME_FOOTER, " ").replace(READING_LABEL, " ")
 
 
 def all_text(brief) -> str:
-    parts = [brief.outcome, brief.source, brief.footer]
+    parts = [brief.outcome, brief.source, brief.footer, *brief.required]
+    parts += [f"{path.text} ({path.clause})" for path in brief.pathway]
     parts += [f"{label} {name}" for label, name in brief.names]
     for item in brief.open_items:
         parts += [item.title, item.detail, *(q.clause + " " + q.text for q in item.quotes)]
+        parts += [
+            f"{READING_LABEL}: {item.reading}" if item.reading else "",
+            item.short_title or "",
+        ]
     parts += [f"{f.question} {f.answer} {f.words or ''}" for f in brief.facts]
     parts += [
         f"{d.name} {d.status} {d.verdict or ''} {' '.join(d.findings)}" for d in brief.documents
@@ -257,6 +264,119 @@ def test_ramesh_spouse_path_with_all_three_documents_and_the_preflight() -> None
     )
 
 
+def test_the_pathway_its_paragraph_and_the_required_documents_lead_the_brief() -> None:
+    brief = build_handoff(Case(finished(SPOUSE)), PACK)
+    assert [(p.clause, p.text) for p in brief.pathway] == [
+        ("Para 6A(iii)", MESSAGES.pathways["Para 6A(iii)"])
+    ]
+    names = ("consent_letter", "identity_proof_consenter", "ownership_proof_consenter")
+    expected = tuple(MESSAGES.notice.documents[r].en for r in names)
+    assert tuple(n.lower() for n in brief.required) == tuple(n.lower() for n in expected)
+    assert brief.required == tuple(d.name for d in brief.documents)
+    sez = build_handoff(Case(finished({**SPOUSE, "in_sez": True})), PACK)
+    assert [p.clause for p in sez.pathway] == ["Para 6A(iii)", "Para 6A(vi)"]
+    assert len(sez.required) == 4
+
+
+def test_no_pathway_without_a_decision() -> None:
+    for case in every_case():
+        brief = build_handoff(case, PACK)
+        decided = isinstance(case.turn, Finished) and isinstance(case.turn.result, Decision)
+        assert bool(brief.pathway) is decided and bool(brief.required) is decided
+        for path in brief.pathway:
+            assert path.text == MESSAGES.pathways[path.clause]
+
+
+def test_physical_copies_on_the_consent_path_carry_our_reading_and_both_paragraphs() -> None:
+    brief = build_handoff(Case(finished(SPOUSE)), PACK)
+    name = MESSAGES.notice.documents["original_physical_copies"].en
+    (item,) = [i for i in brief.open_items if i.title.lower().startswith(name.lower())]
+    assert item.reading == (
+        "6A(i) says officers should not seek original physical copies for owned premises; "
+        "6A(iii), which covers this applicant's consent path, does not say this."
+    )
+    assert [q.clause for q in item.quotes] == ["Para 6A(i)", "Para 6A(iii)"]
+    assert [q.text for q in item.quotes] == [
+        CLAUSES.texts["Para 6A(i)"],
+        CLAUSES.texts["Para 6A(iii)"],
+    ]
+    assert "original physical copy" in item.quotes[0].text
+    assert "physical" not in item.quotes[1].text and "original" not in item.quotes[1].text
+    assert item.title.endswith("The rules leave this UNRESOLVED")
+    assert item.short_title == f"{name[:1].upper()}{name[1:]}: {UNCLEAR_FOR_PATH}"
+    explanation = MESSAGES.explanations[
+        "original_physical_copies.i.consent_path.not_stated_in_source"
+    ]
+    assert explanation.cite == "CBIC Instruction 03/2025, para 6A(i), 6A(iii)"
+    assert item.detail == f"What the applicant was told: “{explanation.text.en}”"
+
+
+JOURNEY_RULES = {r.id: r for r in JOURNEY.rules}
+READINGS = {
+    "original_physical_copies.rented_or_shared": (
+        [
+            "Para 6A(i)",
+            "Para 6A(iia)",
+            "Para 6A(iib)",
+            "Para 6A(iva)",
+            "Para 6A(ivb)",
+            "Para 6A(v)",
+        ],
+        "6A(i) says officers should not seek original physical copies for owned premises; the "
+        "paragraphs for rented and shared premises do not say this.",
+    ),
+    "original_physical_copies.spouse": (
+        ["Para 6A(i)", "Para 6A(iii)"],
+        "6A(i) says officers should not seek original physical copies for owned premises; "
+        "6A(iii), which covers this applicant's consent path, does not say this.",
+    ),
+    "registered_rent_agreement_demand.owned": (
+        ["Para 6A(i)"],
+        "6A(i) says no additional document should be requested for proof of ownership of owned "
+        "premises, but it does not expressly mention a rent agreement, so whether that sentence "
+        "covers this demand is a judgement for a CA.",
+    ),
+    "registered_rent_agreement_demand.rented_no_agreement": (
+        ["Para 6A(v)"],
+        "6A(v) says an affidavit with a possession document, such as an electricity bill in the "
+        "applicant's name, should suffice, but it does not expressly say officers should not ask "
+        "for a registered rent agreement.",
+    ),
+}
+
+
+def test_every_unresolved_rule_has_the_approved_reason_and_stays_unresolved() -> None:
+    reasons = {r.id: r for r in JOURNEY.rules if r.unresolved_reason is not None}
+    assert set(reasons) == set(READINGS)
+    assert {r.id for r in JOURNEY.rules if r.status is Status.UNRESOLVED} == set(READINGS)
+    for rule_id, (clauses, reading) in READINGS.items():
+        rule = reasons[rule_id]
+        assert rule.status is Status.UNRESOLVED
+        assert list(rule.unresolved_reason.clauses) == clauses and rule.source.clause in clauses
+        assert rule.unresolved_reason.reading == reading
+
+
+def test_each_unresolved_item_quotes_every_clause_of_its_reason() -> None:
+    seen = set()
+    for case in every_case():
+        turn = case.turn
+        if not (isinstance(turn, Finished) and isinstance(turn.result, Decision)):
+            continue
+        brief = build_handoff(case, PACK)
+        for row in turn.result.requirements:
+            if row.status is not Status.UNRESOLVED:
+                continue
+            clauses, reading = READINGS[row.rule_id]
+            name = MESSAGES.notice.documents[row.requirement_id].en
+            (item,) = [i for i in brief.open_items if i.title.lower().startswith(name.lower())]
+            assert item.reading == reading
+            assert [q.clause for q in item.quotes] == clauses
+            assert [q.text for q in item.quotes] == [CLAUSES.texts[c] for c in clauses]
+            assert item.short_title.endswith(f": {UNCLEAR_FOR_PATH}")
+            seen.add(row.rule_id)
+    assert seen == set(READINGS)
+
+
 def test_unresolved_rows_carry_their_explanation_and_paragraph() -> None:
     turn = finished(RENTED_UNREGISTERED)
     brief = build_handoff(Case(turn), PACK)
@@ -268,7 +388,7 @@ def test_unresolved_rows_carry_their_explanation_and_paragraph() -> None:
         assert item.title[0].isupper()
         told = MESSAGES.explanations[row.explanation_key].text.en
         assert item.detail == f"What the applicant was told: “{told}”"
-        assert [q.clause for q in item.quotes] == [row.source.clause]
+        assert [q.clause for q in item.quotes] == list(JOURNEY_RULES[row.rule_id].clauses)
 
 
 def test_a_conditional_row_and_a_row_no_rule_matched() -> None:

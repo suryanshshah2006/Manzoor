@@ -341,6 +341,8 @@ def test_answers_lead_to_a_grouped_decision(client, llm) -> None:
     ]
     assert [i["requirement"] for i in decision["ask_ca"]] == ["original_physical_copies"]
     assert len(decision["not_needed"]) == 9
+    # both paragraphs: 6A(i) says it for owned premises, 6A(iii) is this path and is silent
+    assert decision["ask_ca"][0]["cites"] == ["CBIC Instruction 03/2025, para 6A(i), 6A(iii)"]
     first = decision["upload"][0]
     assert first == {
         "requirement": "consent_letter",
@@ -2937,6 +2939,12 @@ def test_the_handoff_brief_is_a_print_ready_page_with_its_own_csp(client, llm, s
     assert "<link" not in html and "src=" not in html and "https://fonts" not in html
     assert "a. Why this came to you" in html and "Para 6A(iii)" in html
     assert "the document check says to ask a CA" in html
+    assert html.index("Decided pathway") < html.index("a. Why this came to you")
+    assert "used with the owner&#x27;s consent</strong> (Para 6A(iii))" in html
+    assert "<h3>Required documents</h3>" in html
+    assert "<strong>Manzoor&#x27;s reading, not CBIC&#x27;s words:</strong> 6A(i) says" in html
+    assert "<cite>Para 6A(i)</cite>" in html  # both paragraphs, word for word
+    assert "query should not be raised by the officer seeking original physical copy" in html
     assert "Nothing has been submitted." in html and "Not legal advice." in html
     assert OWNER in html and "as typed by the applicant" in html
     assert "Session date: " in html
@@ -2953,6 +2961,13 @@ def test_the_whatsapp_summary_is_short_plain_text(client, llm) -> None:
     body = text.text
     assert len(body) < 1200
     assert "Para 6A(iii)" in body and "Documents: Uploaded and checked: 3." in body
+    lines = body.splitlines()
+    assert (
+        lines[2].startswith("Pathway: Premises owned by a spouse") and "(Para 6A(iii))." in lines[2]
+    )
+    assert lines[3].startswith("Required documents: ") and lines[3].count("; ") == 2
+    assert ": CBIC unclear for this path (Para 6A(i), 6A(iii))" in body
+    assert "UNRESOLVED" not in body and "reading" not in body
     assert OWNER not in body  # names stay in the full file only
     from manzoor_rules import find_banned_wording
 

@@ -432,7 +432,12 @@ explanations:
     hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी ज़रूरी नहीं है, और CBIC के निर्देश के मुताबिक़ अधिकारी को इसके लिए क्वेरी नहीं उठानी चाहिए।"
     en: "Original paper copies of the documents are not needed in your situation, and CBIC's instruction says officers should not raise a query asking for them."
   original_physical_copies.i.not_stated_in_source:
-    cite: "CBIC Instruction 03/2025, para 6A(i)"
+    cite: "CBIC Instruction 03/2025, para 6A(i), 6A(iia), 6A(iib), 6A(iva), 6A(ivb), 6A(v)"
+    hi: "Aapke case mein documents ki asli kaagazi copy maangi ja sakti hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
+    hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी माँगी जा सकती है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
+    en: "CBIC's instruction does not settle whether original paper copies can be asked for in your situation. Please confirm with a CA."
+  original_physical_copies.i.consent_path.not_stated_in_source:
+    cite: "CBIC Instruction 03/2025, para 6A(i), 6A(iii)"
     hi: "Aapke case mein documents ki asli kaagazi copy maangi ja sakti hai ya nahi, yeh CBIC ka nirdesh saaf nahi karta. Kisi CA se confirm kar lein."
     hi_deva: "आपके मामले में दस्तावेज़ों की असली कागज़ी कॉपी माँगी जा सकती है या नहीं, यह CBIC का निर्देश साफ़ नहीं करता। किसी CA से पुष्टि कर लें।"
     en: "CBIC's instruction does not settle whether original paper copies can be asked for in your situation. Please confirm with a CA."
@@ -936,6 +941,17 @@ handoff:
     hi: "Yeh file sirf aapke CA ke liye hai; ise aap khud bhejte hain. Manzoor kuch bhi kahin nahi bhejta."
     hi_deva: "यह फ़ाइल सिर्फ़ आपके CA के लिए है; इसे आप ख़ुद भेजते हैं। मंज़ूर कुछ भी कहीं नहीं भेजता।"
     en: "This file is only for your CA; you send it yourself. Manzoor does not send anything anywhere."
+  # The pathway each clause sets, in plain English, for the top of the CA brief (English only).
+  # One for every clause a CONFIRMED rule cites.
+  pathways:
+    "Para 6A(i)": "Premises owned by the applicant"
+    "Para 6A(iia)": "Rented or leased premises, with a rent or lease agreement"
+    "Para 6A(iib)": "Rented premises with an agreement that is not registered, or with an electricity or water bill in the applicant's name"
+    "Para 6A(iii)": "Premises owned by a spouse, relative or someone else, used with the owner's consent"
+    "Para 6A(iva)": "Shared premises, with a rent or lease agreement"
+    "Para 6A(ivb)": "Shared premises, without a rent or lease agreement, used with the owner's consent"
+    "Para 6A(v)": "Rented or leased premises, without a rent or lease agreement"
+    "Para 6A(vi)": "Principal place of business in a Special Economic Zone"
 
 whatif:
   title:

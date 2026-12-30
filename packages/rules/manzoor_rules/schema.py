@@ -81,6 +81,23 @@ RULES_SCHEMA: dict[str, Any] = {
                 # Our display order for the pre-flight's "should not be asked" list (lowest
                 # first, unmarked rules after, in rulebook order). Not a CBIC statement.
                 "preflight_priority": {"type": "integer", "minimum": 1},
+                # Why an UNRESOLVED rule is unresolved: the clauses it rests on (the rule's own
+                # source clause among them) and our one-line reading of them, which is not
+                # CBIC's words.
+                "unresolved_reason": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["clauses", "reading"],
+                    "properties": {
+                        "clauses": {
+                            "type": "array",
+                            "minItems": 1,
+                            "uniqueItems": True,
+                            "items": _TEXT,
+                        },
+                        "reading": _TEXT,
+                    },
+                },
             },
         },
         "condition": {
@@ -458,8 +475,13 @@ MESSAGES_SCHEMA: dict[str, Any] = {
         "handoff": {
             "type": "object",
             "additionalProperties": False,
-            "required": list(HANDOFF_TEXTS),
-            "properties": {key: {"$ref": "#/$defs/text"} for key in HANDOFF_TEXTS},
+            "required": [*HANDOFF_TEXTS, "pathways"],
+            "properties": {
+                **{key: {"$ref": "#/$defs/text"} for key in HANDOFF_TEXTS},
+                # clause -> the pathway it sets, in plain English, for the CA brief (English
+                # only, like the brief): one for every clause a CONFIRMED rule cites
+                "pathways": {"type": "object", "minProperties": 1, "additionalProperties": _TEXT},
+            },
         },
         "whatif": {
             "type": "object",

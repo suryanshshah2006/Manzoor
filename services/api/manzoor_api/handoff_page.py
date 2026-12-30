@@ -10,7 +10,8 @@ from __future__ import annotations
 from html import escape
 
 from manzoor_agents import Handoff
-from manzoor_agents.handoff import NOT_RECORDED
+from manzoor_agents.handoff import NOT_RECORDED, READING_LABEL
+from manzoor_rules import join_clauses
 
 MAX_TEXT_CHARS = 1200  # the WhatsApp summary is always under this
 TITLE = "Case brief for a CA: GST registration (FORM GST REG-01), proprietorship"
@@ -57,6 +58,9 @@ th { font-weight: bold; background: #f7f4ec; }
 ul { margin: 3pt 0; padding-left: 14pt; }
 pre { white-space: pre-wrap; font: 9.5pt/1.45 "Courier New", monospace; background: #f7f4ec;
   padding: 6pt 8pt; margin: 4pt 0; }
+.pathway { border: 1px solid #1f1d1a; padding: 5pt 9pt; margin: 0 0 10pt; break-inside: avoid; }
+.pathway h2 { margin-top: 2pt; }
+.reading { font-style: italic; }
 footer { margin-top: 16pt; border-top: 1px solid #1f1d1a; padding-top: 5pt; font-size: 9pt; }
 @media print {
   body { background: #fff; }
@@ -81,7 +85,18 @@ def render_html(brief: Handoff, nonce: str) -> str:
         f'<p class="meta">{e(brief.outcome)}</p>',
         '<p class="meta">This is a draft case file. It is not a submission and not a '
         "decision by any officer.</p></header>",
+        '<section class="pathway"><h2>Decided pathway</h2>',
     ]
+    if not brief.pathway:
+        parts.append('<p class="muted">No pathway was decided.</p>')
+    parts += [
+        f"<p><strong>{e(path.text)}</strong> ({e(path.clause)})</p>" for path in brief.pathway
+    ]
+    if brief.required:
+        parts.append("<h3>Required documents</h3><ul>")
+        parts += [f"<li>{e(name)}</li>" for name in brief.required]
+        parts.append("</ul>")
+    parts.append("</section>")
     if brief.names:
         parts.append("<table>")
         parts += [f"<tr><th>{e(label)}</th><td>{e(name)}</td></tr>" for label, name in brief.names]
@@ -92,6 +107,10 @@ def render_html(brief: Handoff, nonce: str) -> str:
         parts.append('<p class="muted">No open item: nothing here is left for a CA.</p>')
     for item in brief.open_items:
         parts.append(f'<div class="item"><h3>{e(item.title)}</h3><p>{e(item.detail)}</p>')
+        if item.reading:
+            parts.append(
+                f'<p class="reading"><strong>{e(READING_LABEL)}:</strong> {e(item.reading)}</p>'
+            )
         if not item.quotes:
             parts.append('<p class="muted">No paragraph covers this.</p>')
         parts += [
@@ -157,28 +176,49 @@ def render_html(brief: Handoff, nonce: str) -> str:
     return "\n".join(parts)
 
 
+SHOWN_ITEMS = 3  # open items kept when the summary must be shortened
+
+
 def render_text(brief: Handoff) -> str:
-    """A short summary to paste into WhatsApp: the open items with their paragraphs, and the
-    document counts. Always under MAX_TEXT_CHARS; items that do not fit are counted instead."""
-    head = ["CA brief: GST registration (REG-01), proprietorship", brief.outcome]
-    counts = ", ".join(f"{status}: {n}" for status, n in brief.counts.items())
-    tail = []
-    if counts:
-        tail.append(f"Documents: {counts}.")
-    tail += [TEXT_FOOTER, f"Session date: {brief.session_date}."]
-    lines = [
-        *head,
-        f"Open items: {len(brief.open_items)}" if brief.open_items else "Open items: none",
-    ]
-    for number, item in enumerate(brief.open_items, start=1):
-        paras = ", ".join(quote.clause for quote in item.quotes) or "no paragraph"
-        line = f"{number}. {item.title} ({paras})"
-        left = len(brief.open_items) - number
-        more = f"+{left} more in the full file." if left else ""
-        if len("\n".join([*lines, line, more, *tail])) >= MAX_TEXT_CHARS:
-            lines.append(f"+{left + 1} more in the full file.")
-            break
-        lines.append(line)
-    text = "\n".join([*lines, *tail])
+    """A short summary to paste into WhatsApp: the pathway and its required documents, the
+    open items with their paragraphs, and the document counts. Always under MAX_TEXT_CHARS,
+    and never fails: if it would not fit it is shortened, in this order, until it does:
+    1. the document list becomes "N documents (see the brief)";
+    2. the open items become the first SHOWN_ITEMS and "and N more (see the brief)";
+    3. (a last resort) no item is listed, only their count;
+    4. (a last resort) the pathway line is cut, ending in "…"."""
+    for short_list, shown in ((False, None), (True, None), (True, SHOWN_ITEMS), (True, 0)):
+        lines = _summary(brief, short_list, shown)
+        text = "\n".join(lines)
+        if len(text) < MAX_TEXT_CHARS:
+            return text
+    over = len(text) - MAX_TEXT_CHARS + 1  # only the pathway line is still unbounded
+    lines[2] = lines[2][: len(lines[2]) - over - 1] + "…"
+    text = "\n".join(lines)
     assert len(text) < MAX_TEXT_CHARS
     return text
+
+
+def _summary(brief: Handoff, short_list: bool, shown: int | None) -> list[str]:
+    """The summary's lines. short_list: count the documents instead of naming them. shown:
+    how many open items to list (None: all of them)."""
+    lines = ["CA brief: GST registration (REG-01), proprietorship", brief.outcome]
+    if brief.pathway:
+        paths = "; ".join(f"{path.text} ({path.clause})" for path in brief.pathway)
+        lines.append(f"Pathway: {paths}.")
+        count = len(brief.required)
+        listed = f"{count} document{'s' * (count != 1)} (see the brief)"
+        lines.append(f"Required documents: {listed if short_list else '; '.join(brief.required)}.")
+    items = brief.open_items
+    lines.append(f"Open items: {len(items)}" if items else "Open items: none")
+    for number, item in enumerate(items[:shown], start=1):
+        clauses = tuple(quote.clause for quote in item.quotes)
+        paras = join_clauses(clauses) if clauses else "no paragraph"
+        lines.append(f"{number}. {item.short_title or item.title} ({paras})")
+    left = len(items) - len(items[:shown])
+    if left:
+        lines.append(f"and {left} more (see the brief)." if shown else "Each is in the brief.")
+    counts = ", ".join(f"{status}: {n}" for status, n in brief.counts.items())
+    if counts:
+        lines.append(f"Documents: {counts}.")
+    return [*lines, TEXT_FOOTER, f"Session date: {brief.session_date}."]

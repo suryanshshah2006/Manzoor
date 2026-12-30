@@ -165,7 +165,8 @@ def handoff_section() -> dict[str, Any]:
     """A valid messages.yaml `handoff` section (fresh dicts)."""
     from manzoor_rules import HANDOFF_TEXTS, LANGS
 
-    return {key: {lang: f"{key} text" for lang in LANGS} for key in HANDOFF_TEXTS}
+    texts: dict[str, Any] = {key: {lang: f"{key} text" for lang in LANGS} for key in HANDOFF_TEXTS}
+    return {**texts, "pathways": {"TOY - not real law": "the toy pathway"}}
 
 
 def documents_section() -> dict[str, Any]:
